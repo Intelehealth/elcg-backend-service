@@ -29,6 +29,12 @@ const EnvSchema = z.object({
   OPENMRS_REQUEST_TIMEOUT_MS: z.coerce.number().int().positive().default(10000),
 
   CORS_ORIGIN: z.string().default('*'),
+
+  // Served as static files, as IH serves `dist/public`: uploaded theme images under
+  // `assets/images/`, published config bundles under `configs/`. Relative to the working
+  // directory. Mount a volume here in Docker, or both are lost when the container is recreated.
+  PUBLIC_DIR: z.string().default('dist/public'),
+  UPLOAD_MAX_BYTES: z.coerce.number().int().positive().default(2 * 1024 * 1024),
 });
 
 export type Env = z.infer<typeof EnvSchema>;

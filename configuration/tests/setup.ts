@@ -7,8 +7,13 @@
 process.env.NODE_ENV = 'test';
 
 import fs from 'fs';
+import os from 'os';
 import path from 'path';
 import { generateKeyPairSync } from 'crypto';
+
+// Uploaded images and published bundles go to a throwaway dir per test file,
+// never into the repo's dist/.
+process.env.PUBLIC_DIR = fs.mkdtempSync(path.join(os.tmpdir(), 'configuration-public-'));
 
 const keysDir = path.resolve(process.cwd(), 'keys');
 if (!fs.existsSync(keysDir)) fs.mkdirSync(keysDir, { recursive: true });

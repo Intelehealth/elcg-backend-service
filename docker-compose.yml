@@ -68,9 +68,14 @@ services:
     env_file: ./configuration/.env
     ports:
       - "4004:4004"
+    # Uploaded logos and published config bundles. Without a volume they are lost
+    # whenever the container is recreated, while the DB still points at them.
+    volumes:
+      - configuration-public:/app/dist/public
     depends_on:
       mysql:
         condition: service_healthy
 
 volumes:
   mysql-data:
+  configuration-public:

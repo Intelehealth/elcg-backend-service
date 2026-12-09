@@ -9,6 +9,9 @@ import { errorHandler, notFoundHandler } from '@/middleware/error-handler';
 import healthRoutes from '@/modules/health/health.routes';
 import docsRoutes from '@/modules/docs/docs.routes';
 import masterDataRoutes from '@/modules/master-data/master-data.routes';
+import configRoutes from '@/modules/config/config.routes';
+import themeConfigRoutes from '@/modules/theme-config/theme-config.routes';
+import { PUBLIC_DIR } from '@/utils/public-dir';
 import '@/db/models';
 
 export function createApp(): Application {
@@ -37,6 +40,20 @@ export function createApp(): Application {
   app.use('/', healthRoutes);
   app.use('/', docsRoutes);
   app.use('/config', masterDataRoutes);
+
+  // Ported from IH under IH's paths: the config bundle and branding.
+  app.use('/api/config', configRoutes);
+  app.use('/api/theme_config', themeConfigRoutes);
+
+  // Uploaded theme images and published bundles, served as IH serves `dist/public`
+  // (`/assets/images/logo-….png`). Cross-origin so the web app on another host can
+  // render the logos; helmet's default would block it.
+  app.use(
+    express.static(PUBLIC_DIR, {
+      index: false,
+      setHeaders: (res) => res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin'),
+    }),
+  );
 
   app.use(notFoundHandler);
   app.use(errorHandler);

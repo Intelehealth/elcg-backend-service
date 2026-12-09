@@ -1,0 +1,48 @@
+import {
+  CreationOptional,
+  DataTypes,
+  InferAttributes,
+  InferCreationAttributes,
+  Model,
+} from 'sequelize';
+import { sequelize } from '@/db/sequelize';
+
+/** Activity types written so far. IH keeps the same strings. */
+export const AUDIT_ACTIVITY = {
+  CONFIG_PUBLISHED: 'CONFIG PUBLISHED',
+  THEME_CONFIG_UPDATED: 'THEME CONFIG UPDATED',
+} as const;
+
+export type AuditActivity = (typeof AUDIT_ACTIVITY)[keyof typeof AUDIT_ACTIVITY];
+
+/**
+ * Who changed which configuration, ported from IH `audit_trail`.
+ *
+ * `activityType` is a string column, not IH's ENUM: IH needed an ALTER TABLE migration
+ * for every new module (six so far). `AUDIT_ACTIVITY` keeps the values typed instead.
+ */
+export class AuditTrail extends Model<
+  InferAttributes<AuditTrail>,
+  InferCreationAttributes<AuditTrail>
+> {
+  declare id: CreationOptional<number>;
+  declare userId: string;
+  declare userName: string | null;
+  declare activityType: AuditActivity;
+  declare description: string | null;
+  declare createdAt: CreationOptional<Date>;
+  declare updatedAt: CreationOptional<Date>;
+}
+
+AuditTrail.init(
+  {
+    id: { type: DataTypes.INTEGER, autoIncrement: true, primaryKey: true },
+    userId: { type: DataTypes.STRING(64), allowNull: false },
+    userName: { type: DataTypes.STRING(255), allowNull: true },
+    activityType: { type: DataTypes.STRING(100), allowNull: false },
+    description: { type: DataTypes.TEXT, allowNull: true },
+    createdAt: DataTypes.DATE,
+    updatedAt: DataTypes.DATE,
+  },
+  { sequelize, modelName: 'AuditTrail', tableName: 'audit_trail' },
+);

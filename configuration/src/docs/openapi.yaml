@@ -4,9 +4,9 @@ info:
   version: 0.1.0
   description: |
     Configuration service — master data, feature flags, theme, dynamic schemas.
-    This branch ships **only** health + master-data (BE-CFG-MD-01). Other
-    modules (feature flags, theme, patient-registration schema, publish) land
-    in their own PRs.
+    Modules: health, master-data (BE-CFG-MD-01), the config bundle
+    (`/api/config/*`) and branding (`/api/theme_config/*`), the last two
+    ported from the IH configuration-microservice with IH's paths and bodies.
 
     Auth: every non-health endpoint requires a Bearer JWT issued by auth-gateway.
     Write endpoints additionally require Admin / SystemAdministrator role.
@@ -29,6 +29,10 @@ tags:
     description: BE-CFG-MD-01 · supported UI languages
   - name: Dropdown Values
     description: BE-CFG-MD-01 · generic dropdown values grouped by category
+  - name: Config
+    description: Published config bundle (IH ConfigRoutes). Reads are public.
+  - name: Theme Config
+    description: Branding — logos, colours, slides, help tour (IH ThemeConfigRoutes)
 
 security:
   - bearerAuth: []
@@ -52,6 +56,34 @@ components:
             code:    { type: string }
             message: { type: string }
             details: { type: object, additionalProperties: true }
+
+    ThemeConfigItem:
+      type: object
+      required: [key]
+      properties:
+        key: { type: string, example: logo }
+        value:
+          description: Text, or an array for images_with_text. help_tour_config is a JSON string.
+          example: assets/images/default-logo.png
+
+    ThemeConfigBundleItem:
+      allOf:
+        - $ref: '#/components/schemas/ThemeConfigItem'
+        - type: object
+          required: [default_value]
+          properties:
+            default_value: { type: string, example: assets/images/default-logo.png }
+
+    ThemeConfig:
+      type: object
+      properties:
+        id: { type: integer }
+        key: { type: string }
+        value: { type: string, nullable: true }
+        defaultValue: { type: string }
+        platform: { type: string, enum: [Mobile, Webapp, Both], nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
 
     Specialization:
       type: object
@@ -153,6 +185,14 @@ components:
       content:
         application/json:
           schema: { $ref: '#/components/schemas/Error' }
+    Success:
+      description: Done
+      content:
+        application/json:
+          schema:
+            type: object
+            properties:
+              success: { type: boolean, example: true }
     Conflict:
       description: Unique-constraint conflict (name / code / (category,key))
       content:
@@ -366,3 +406,207 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/config/getApplicationConfig:
+    get:
+      tags: [Config]
+      summary: Every config key with its current value, published or not
+      security: []
+      responses:
+        '200':
+          description: Keys parsed by their type
+          content: { application/json: { schema: { type: object, additionalProperties: true } } }
+
+  /api/config/getPublishedConfig:
+    get:
+      tags: [Config]
+      summary: The last published config bundle (public; apps read it before login)
+      security: []
+      responses:
+        '200':
+          description: Every key plus the bundle version
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [version, published_at, published_by]
+                properties:
+                  version: { type: integer, example: 3 }
+                  published_at: { type: string, format: date-time, example: '2026-12-08T10:15:30.000Z' }
+                  published_by: { type: string, description: Display name of the admin who published, example: Test Admin }
+                  theme_config:
+                    type: array
+                    items: { $ref: '#/components/schemas/ThemeConfigBundleItem' }
+                additionalProperties: true
+        '400': { description: NOTHING_PUBLISHED, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '500': { description: PUBLISHED_CONFIG_MISSING, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /api/config/publish:
+    post:
+      tags: [Config]
+      summary: Publish every pending change as the next version (Admin only)
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { description: NOTHING_TO_PUBLISH, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/theme_config/all:
+    get:
+      tags: [Theme Config]
+      summary: Every branding key with its stored value
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  theme_config:
+                    type: array
+                    items: { $ref: '#/components/schemas/ThemeConfigItem' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/theme_config/updateThemeConfig:
+    put:
+      tags: [Theme Config]
+      summary: Set one key, or upload its image (Admin only)
+      description: |
+        JSON `{ key, value }`, or multipart `key` + `file` for `logo`, `thumbnail_logo`,
+        `splash_logo` (PNG, JPEG, WebP, SVG). Colours are `#RRGGBB`;
+        `show_powered_by_logo` is `true`/`false`. Marks the bundle's `theme_config` unpublished.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key, value]
+              properties:
+                key: { type: string, example: primary_color }
+                value: { type: string, example: '#1F6F78' }
+          multipart/form-data:
+            schema:
+              type: object
+              required: [key, file]
+              properties:
+                key: { type: string, example: logo }
+                file: { type: string, format: binary }
+      responses:
+        '200':
+          description: Updated
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data: { $ref: '#/components/schemas/ThemeConfig' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+        '413': { description: LIMIT_FILE_SIZE, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '415': { description: UPLOAD_TYPE_NOT_ALLOWED, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /api/theme_config/uploadImage:
+    put:
+      tags: [Theme Config]
+      summary: Upload a login-slide image, to save later with updateImagesText (Admin only)
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: { type: string, format: binary }
+      responses:
+        '200':
+          description: Stored
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean }
+                  data:
+                    type: object
+                    properties:
+                      fieldname: { type: string }
+                      originalname: { type: string }
+                      mimetype: { type: string }
+                      filename: { type: string }
+                      size: { type: integer }
+                      image_path: { type: string, example: assets/images/slides/slide-1733650000000.png }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '415': { description: UPLOAD_TYPE_NOT_ALLOWED, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+
+  /api/theme_config/updateImagesText:
+    put:
+      tags: [Theme Config]
+      summary: Replace the login slides; unused slide images are deleted (Admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [data]
+              properties:
+                data:
+                  type: array
+                  maxItems: 20
+                  items:
+                    type: object
+                    required: [text, image]
+                    properties:
+                      text: { type: string }
+                      image: { type: string }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/theme_config/updateHelpTour:
+    put:
+      tags: [Theme Config]
+      summary: Replace the help tour with any JSON (Admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [help_tour_config]
+              properties:
+                help_tour_config: {}
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/theme_config/deleteImage:
+    delete:
+      tags: [Theme Config]
+      summary: Delete an uploaded image under assets/images; never a default (Admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [filePath]
+              properties:
+                filePath: { type: string, example: assets/images/slides/slide-1733650000000.png }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }

@@ -4,3 +4,7 @@
 export { MstSpecialization } from './mst-specialization.model';
 export { MstLanguage } from './mst-language.model';
 export { MstDropdownValue } from './mst-dropdown-value.model';
+export { AuditTrail } from '@/modules/audit-trail/audit-trail.model';
+export { DicConfig } from '@/modules/config/config.model';
+export { DicPublish } from '@/modules/config/publish.model';
+export { ThemeConfig } from '@/modules/theme-config/theme-config.model';

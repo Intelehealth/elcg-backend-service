@@ -1,6 +1,9 @@
 import { NextFunction, Request, Response } from 'express';
 import { HttpError } from '@/middleware/error-handler';
 
+/** Roles allowed to change configuration. */
+export const ADMIN_ROLES = ['Admin', 'SystemAdministrator'] as const;
+
 /**
  * OR-logic role guard — user must hold at least one of the listed roles.
  * Case-insensitive substring match on the role display or name.
