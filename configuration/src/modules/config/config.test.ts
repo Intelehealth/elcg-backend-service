@@ -14,7 +14,7 @@ const app = createApp();
 beforeEach(async () => {
   await sequelize.sync({ force: true });
   await DicConfig.bulkCreate([
-    { key: 'theme_config', type: 'array', value: JSON.stringify([{ key: 'logo', value: 'a.png' }]), defaultValue: null },
+    { key: 'themeConfig', type: 'array', value: JSON.stringify([{ key: 'logo', value: 'a.png' }]), defaultValue: null },
     { key: 'chat', type: 'boolean', value: '1', defaultValue: null },
     { key: 'welcome', type: 'string', value: 'Hi', defaultValue: null },
   ]);
@@ -29,7 +29,7 @@ describe('GET /api/config/getApplicationConfig', () => {
     const res = await request(app).get('/api/config/getApplicationConfig');
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
-      theme_config: [{ key: 'logo', value: 'a.png' }],
+      themeConfig: [{ key: 'logo', value: 'a.png' }],
       chat: true,
       welcome: 'Hi',
     });
@@ -74,15 +74,15 @@ describe('POST /api/config/publish', () => {
     const published = await request(app).get('/api/config/getPublishedConfig');
     expect(published.status).toBe(200);
     expect(published.body).toEqual({
-      theme_config: [{ key: 'logo', value: 'a.png' }],
+      themeConfig: [{ key: 'logo', value: 'a.png' }],
       chat: true,
       welcome: 'Hi',
       version: 1,
-      published_at: expect.any(String),
-      published_by: 'Test Admin',
+      publishedAt: expect.any(String),
+      publishedBy: 'Test Admin',
     });
-    expect(new Date(published.body.published_at).toISOString()).toBe(published.body.published_at);
-    expect(published.body).not.toHaveProperty('published_by_id');
+    expect(new Date(published.body.publishedAt).toISOString()).toBe(published.body.publishedAt);
+    expect(published.body).not.toHaveProperty('publishedById');
 
     const [row] = await DicPublish.findAll();
     expect(row.path).toMatch(/^configs\/config-\d+\.json$/);

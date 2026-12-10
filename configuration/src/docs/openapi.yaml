@@ -5,8 +5,9 @@ info:
   description: |
     Configuration service — master data, feature flags, theme, dynamic schemas.
     Modules: health, master-data (BE-CFG-MD-01), the config bundle
-    (`/api/config/*`) and branding (`/api/theme_config/*`), the last two
-    ported from the IH configuration-microservice with IH's paths and bodies.
+    (`/api/config/*`), branding (`/api/themeConfig/*`) and patient registration
+    (`/api/pr/*`), ported from the IH configuration-microservice. Every property
+    name and key is camelCase.
 
     Auth: every non-health endpoint requires a Bearer JWT issued by auth-gateway.
     Write endpoints additionally require Admin / SystemAdministrator role.
@@ -65,16 +66,16 @@ components:
       properties:
         key: { type: string, example: logo }
         value:
-          description: Text, or an array for images_with_text. help_tour_config is a JSON string.
+          description: Text, or an array for imagesWithText. helpTourConfig is a JSON string.
           example: assets/images/default-logo.png
 
     ThemeConfigBundleItem:
       allOf:
         - $ref: '#/components/schemas/ThemeConfigItem'
         - type: object
-          required: [default_value]
+          required: [defaultValue]
           properties:
-            default_value: { type: string, example: assets/images/default-logo.png }
+            defaultValue: { type: string, example: assets/images/default-logo.png }
 
     ThemeConfig:
       type: object
@@ -92,7 +93,7 @@ components:
       description: One field as published in the bundle.
       properties:
         name: { type: string, example: Phone Number }
-        key: { type: string, example: p_phone_number }
+        key: { type: string, example: phoneNumber }
         isMandatory: { type: boolean }
         isEditable: { type: boolean }
         isEnabled: { type: boolean }
@@ -462,18 +463,18 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [version, published_at, published_by]
+                required: [version, publishedAt, publishedBy]
                 properties:
                   version: { type: integer, example: 3 }
-                  published_at: { type: string, format: date-time, example: '2026-12-08T10:15:30.000Z' }
-                  published_by: { type: string, description: Display name of the admin who published, example: Test Admin }
+                  publishedAt: { type: string, format: date-time, example: '2026-12-08T10:15:30.000Z' }
+                  publishedBy: { type: string, description: Display name of the admin who published, example: Test Admin }
                   patientRegistration:
                     type: object
                     description: Registration fields grouped by section (personal, address)
                     additionalProperties:
                       type: array
                       items: { $ref: '#/components/schemas/PatientRegistrationField' }
-                  theme_config:
+                  themeConfig:
                     type: array
                     items: { $ref: '#/components/schemas/ThemeConfigBundleItem' }
                 additionalProperties: true
@@ -490,7 +491,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
-  /api/theme_config/all:
+  /api/themeConfig/all:
     get:
       tags: [Theme Config]
       summary: Every branding key with its stored value
@@ -502,19 +503,19 @@ paths:
               schema:
                 type: object
                 properties:
-                  theme_config:
+                  themeConfig:
                     type: array
                     items: { $ref: '#/components/schemas/ThemeConfigItem' }
         '401': { $ref: '#/components/responses/Unauthorized' }
 
-  /api/theme_config/updateThemeConfig:
+  /api/themeConfig/updateThemeConfig:
     put:
       tags: [Theme Config]
       summary: Set one key, or upload its image (Admin only)
       description: |
-        JSON `{ key, value }`, or multipart `key` + `file` for `logo`, `thumbnail_logo`,
-        `splash_logo` (PNG, JPEG, WebP, SVG). Colours are `#RRGGBB`;
-        `show_powered_by_logo` is `true`/`false`. Marks the bundle's `theme_config` unpublished.
+        JSON `{ key, value }`, or multipart `key` + `file` for `logo`, `thumbnailLogo`,
+        `splashLogo` (PNG, JPEG, WebP, SVG). Colours are `#RRGGBB`;
+        `showPoweredByLogo` is `true`/`false`. Marks the bundle's `themeConfig` unpublished.
       requestBody:
         required: true
         content:
@@ -523,7 +524,7 @@ paths:
               type: object
               required: [key, value]
               properties:
-                key: { type: string, example: primary_color }
+                key: { type: string, example: primaryColor }
                 value: { type: string, example: '#1F6F78' }
           multipart/form-data:
             schema:
@@ -549,7 +550,7 @@ paths:
         '413': { description: LIMIT_FILE_SIZE, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '415': { description: UPLOAD_TYPE_NOT_ALLOWED, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
-  /api/theme_config/uploadImage:
+  /api/themeConfig/uploadImage:
     put:
       tags: [Theme Config]
       summary: Upload a login-slide image, to save later with updateImagesText (Admin only)
@@ -579,13 +580,13 @@ paths:
                       mimetype: { type: string }
                       filename: { type: string }
                       size: { type: integer }
-                      image_path: { type: string, example: assets/images/slides/slide-1733650000000.png }
+                      imagePath: { type: string, example: assets/images/slides/slide-1733650000000.png }
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '415': { description: UPLOAD_TYPE_NOT_ALLOWED, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
-  /api/theme_config/updateImagesText:
+  /api/themeConfig/updateImagesText:
     put:
       tags: [Theme Config]
       summary: Replace the login slides; unused slide images are deleted (Admin only)
@@ -612,7 +613,7 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
-  /api/theme_config/updateHelpTour:
+  /api/themeConfig/updateHelpTour:
     put:
       tags: [Theme Config]
       summary: Replace the help tour with any JSON (Admin only)
@@ -622,16 +623,16 @@ paths:
           application/json:
             schema:
               type: object
-              required: [help_tour_config]
+              required: [helpTourConfig]
               properties:
-                help_tour_config: {}
+                helpTourConfig: {}
       responses:
         '200': { $ref: '#/components/responses/Success' }
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
 
-  /api/theme_config/deleteImage:
+  /api/themeConfig/deleteImage:
     delete:
       tags: [Theme Config]
       summary: Delete an uploaded image under assets/images; never a default (Admin only)

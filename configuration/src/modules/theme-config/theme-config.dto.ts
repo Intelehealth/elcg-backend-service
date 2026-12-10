@@ -6,21 +6,21 @@ import { z } from 'zod';
  */
 export const THEME_KEY = {
   LOGO: 'logo',
-  THUMBNAIL_LOGO: 'thumbnail_logo',
-  PRIMARY_COLOR: 'primary_color',
-  SECONDARY_COLOR: 'secondary_color',
-  IMAGES_WITH_TEXT: 'images_with_text',
-  HELP_TOUR_CONFIG: 'help_tour_config',
-  APP_NAME: 'app_name',
-  PRIMARY_DARK_COLOR: 'primary_dark_color',
-  SPLASH_LOGO: 'splash_logo',
-  SHOW_POWERED_BY_LOGO: 'show_powered_by_logo',
-  PRINT_HEADER: 'print_header',
-  PRINT_FOOTER: 'print_footer',
+  THUMBNAIL_LOGO: 'thumbnailLogo',
+  PRIMARY_COLOR: 'primaryColor',
+  SECONDARY_COLOR: 'secondaryColor',
+  IMAGES_WITH_TEXT: 'imagesWithText',
+  HELP_TOUR_CONFIG: 'helpTourConfig',
+  APP_NAME: 'appName',
+  PRIMARY_DARK_COLOR: 'primaryDarkColor',
+  SPLASH_LOGO: 'splashLogo',
+  SHOW_POWERED_BY_LOGO: 'showPoweredByLogo',
+  PRINT_HEADER: 'printHeader',
+  PRINT_FOOTER: 'printFooter',
 } as const;
 
 /** `dic_config` key the theme is published under. */
-export const THEME_CONFIG_BUNDLE_KEY = 'theme_config';
+export const THEME_CONFIG_BUNDLE_KEY = 'themeConfig';
 
 /** Keys whose value is an uploaded image path. Only these accept a file. */
 export const IMAGE_KEYS: ReadonlySet<string> = new Set([
@@ -46,7 +46,7 @@ export const JSON_KEYS: ReadonlySet<string> = new Set([
 export const HEX_COLOR = /^#[0-9A-Fa-f]{6}$/;
 
 /**
- * `PUT /api/theme_config/updateThemeConfig`, sent as JSON or as multipart with a `file`
+ * `PUT /api/themeConfig/updateThemeConfig`, sent as JSON or as multipart with a `file`
  * part. `value` is optional because an uploaded file replaces it.
  */
 export const UpdateThemeConfigSchema = z.object({
@@ -62,17 +62,17 @@ export const SlideSchema = z.object({
 });
 export type Slide = z.infer<typeof SlideSchema>;
 
-/** `PUT /api/theme_config/updateImagesText` */
+/** `PUT /api/themeConfig/updateImagesText` */
 export const UpdateImagesTextSchema = z.object({
   data: z.array(SlideSchema).max(20),
 });
 
-/** `PUT /api/theme_config/updateHelpTour`: any JSON, stored as IH stores it. */
+/** `PUT /api/themeConfig/updateHelpTour`: any JSON, stored as IH stores it. */
 export const UpdateHelpTourSchema = z.object({
-  help_tour_config: z.unknown().refine((v) => v !== undefined, 'help_tour_config is required'),
+  helpTourConfig: z.unknown().refine((v) => v !== undefined, 'helpTourConfig is required'),
 });
 
-/** `DELETE /api/theme_config/deleteImage` */
+/** `DELETE /api/themeConfig/deleteImage` */
 export const DeleteImageSchema = z.object({
   filePath: z.string().trim().min(1, 'filePath is required').max(500),
 });
@@ -83,7 +83,7 @@ export interface ThemeConfigItem {
   value: unknown;
 }
 
-/** One entry of the published `theme_config` array, which also carries IH's `default_value`. */
+/** One entry of the published `themeConfig` array, which also carries the key's default. */
 export interface ThemeConfigBundleItem extends ThemeConfigItem {
-  default_value: string;
+  defaultValue: string;
 }

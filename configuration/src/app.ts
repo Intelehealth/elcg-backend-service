@@ -44,7 +44,7 @@ export function createApp(): Application {
 
   /* Ported from IH under IH's paths: the config bundle, branding, patient registration. */
   app.use('/api/config', configRoutes);
-  app.use('/api/theme_config', themeConfigRoutes);
+  app.use('/api/themeConfig', themeConfigRoutes);
   app.use('/api/pr', patientRegistrationRoutes);
 
   /*

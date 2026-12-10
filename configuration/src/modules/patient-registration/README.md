@@ -25,7 +25,7 @@ fields without `id`, `isLocked`, `platform` and the timestamps:
 ```json
 "patientRegistration": {
   "personal": [
-    { "name": "Phone Number", "key": "p_phone_number", "isMandatory": false, "isEditable": false, "isEnabled": true,
+    { "name": "Phone Number", "key": "phoneNumber", "isMandatory": false, "isEditable": false, "isEnabled": true,
       "validations": { "charset": "digits", "minLength": 10, "maxLength": 10, "callingCode": "+91" },
       "label": { "en": "Mobile Number" } }
   ],
@@ -44,21 +44,21 @@ registered patient.
 
 | Section | Key | Label | Mandatory | Locked | Validations |
 |---|---|---|---|---|---|
-| personal | `p_profile_photo` | Profile Photo | | | none |
-| | `p_first_name` | First Name | yes | **yes** | letters, `" -'"`, min 1 (fixed) |
-| | `p_middle_name` | Middle Name | | | letters, `" -'"`, min 1 (fixed) |
-| | `p_last_name` | Last Name | yes | | letters, `" -'"`, min 1 (fixed) |
-| | `p_gender` | Gender | yes | **yes** | none (always Female) |
-| | `p_date_of_birth` | Date of Birth | yes | **yes** | `captureMode` either, warn under 13, max 99 |
-| | `p_age` | Age | yes | **yes** | follows Date of Birth |
-| | `p_phone_number` | Mobile Number | | | digits, 10–10, `+91` |
-| | `p_alternate_phone_number` | Alternate Mobile Number | | | follows Mobile |
-| address | `a_country` | Country | yes | | `defaultValue` India |
-| | `a_state` | Province/State | yes | | none |
-| | `a_district` | District | yes | | none |
-| | `a_village_town_city` | Village/Town/City | yes | | letters, `" -'"`, min 1 (fixed) |
-| | `a_corresponding_address_1`, `_2` | Address Line 1, 2 | | | lettersDigits, `" ,./-#'"`, min 1 (fixed) |
-| | `a_postal_address` | Postal Code | | | digits, 6–6 |
+| personal | `profilePhoto` | Profile Photo | | | none |
+| | `firstName` | First Name | yes | **yes** | letters, `" -'"`, min 1 (fixed) |
+| | `middleName` | Middle Name | | | letters, `" -'"`, min 1 (fixed) |
+| | `lastName` | Last Name | yes | | letters, `" -'"`, min 1 (fixed) |
+| | `gender` | Gender | yes | **yes** | none (always Female) |
+| | `dateOfBirth` | Date of Birth | yes | **yes** | `captureMode` either, warn under 13, max 99 |
+| | `age` | Age | yes | **yes** | follows Date of Birth |
+| | `phoneNumber` | Mobile Number | | | digits, 10–10, `+91` |
+| | `alternatePhoneNumber` | Alternate Mobile Number | | | follows Mobile |
+| address | `country` | Country | yes | | `defaultValue` India |
+| | `state` | Province/State | yes | | none |
+| | `district` | District | yes | | none |
+| | `villageTownCity` | Village/Town/City | yes | | letters, `" -'"`, min 1 (fixed) |
+| | `addressLine1`, `_2` | Address Line 1, 2 | | | lettersDigits, `" ,./-#'"`, min 1 (fixed) |
+| | `postalCode` | Postal Code | | | digits, 6–6 |
 
 ## Validations
 
@@ -104,13 +104,15 @@ otherwise `400 LABEL_LANGUAGE_NOT_SUPPORTED`. Each label is at most 100 characte
 
 ## Differences from IH
 
-- **camelCase properties** in bodies, responses and the bundle (`isEnabled`,
-  `patientRegistration`). Data values are IH's: field keys, names, section values and
-  audit activity types.
+- **camelCase everywhere**: properties in bodies, responses and the bundle (`isEnabled`,
+  `patientRegistration`) and the field keys (`firstName`, `villageTownCity`,
+  `addressLine1`, `postalCode`; IH `p_first_name`, `a_village_town_city`,
+  `a_corresponding_address_1`, `a_postal_address`). Names, section values and audit
+  activity types are IH's.
 - **No `Other` section** and no `patient_reg_address` / `patient_reg_other` section flags:
   eZazi registers Personal and Address only.
 - **`label` per language and `updateLabel`** are new; IH has only the English `name`.
-- **`p_alternate_phone_number`** is new.
+- **`alternatePhoneNumber`** is new.
 - **Validations are checked** against each field's settings and guardrails. IH stored any
   object.
 - **Locked fields return `400 FIELD_LOCKED`**; IH returned `404` with the same message.

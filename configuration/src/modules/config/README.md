@@ -7,7 +7,7 @@ the endpoint the mobile app already calls (`/api/config/getPublishedConfig`).
 | Endpoint | Auth | Returns |
 |---|---|---|
 | `GET /api/config/getApplicationConfig` | public | Every `dic_config` key with its current value, published or not |
-| `GET /api/config/getPublishedConfig` | public | The last published bundle: every key plus `version`, `published_at`, `published_by` |
+| `GET /api/config/getPublishedConfig` | public | The last published bundle: every key plus `version`, `publishedAt`, `publishedBy` |
 | `POST /api/config/publish` | Admin | `{ success: true }`; publishes all pending changes as the next version |
 
 Both reads are public, as in IH: the apps need the bundle (branding included) on splash
@@ -15,7 +15,7 @@ and login, before anyone signs in.
 
 ## How it works
 
-- `dic_config` holds one row per bundle key (`theme_config`, `patientRegistration`, …). The module that owns a
+- `dic_config` holds one row per bundle key (`themeConfig`, `patientRegistration`, …). The module that owns a
   key rewrites it on every change and sets `published = false`.
 - `publish` refuses with `400 NOTHING_TO_PUBLISH` when every key is already published.
   Otherwise it writes `PUBLIC_DIR/configs/config-<ms>.json`, adds a `dic_publish` row,
@@ -33,8 +33,8 @@ them, and `getPublishedConfig` answers `500 PUBLISHED_CONFIG_MISSING`.
 ## Differences from IH
 
 - **`publish` needs an admin role**. IH needed only a token.
-- **The bundle says when and by whom it was published**: `published_at` (ISO 8601) and
-  `published_by` (the admin's display name from the token). IH's bundle has only
+- **The bundle says when and by whom it was published**: `publishedAt` (ISO 8601) and
+  `publishedBy` (the admin's display name from the token). IH's bundle has only
   `version`. The bundle is public, so the publisher's user id is not in it; it stays in
   the `CONFIG PUBLISHED` audit entry.
 - **`dic_publish.path` is relative** to `PUBLIC_DIR` (`configs/config-….json`), so the

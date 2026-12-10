@@ -6,7 +6,7 @@ Master data + feature flags + theme + dynamic form schemas.
 
 - `master-data`: specializations, languages, dropdown values (`/config/*`)
 - `config`: the published config bundle, public (`/api/config/*`)
-- `theme-config`: branding (logos, colours, slides, help tour) (`/api/theme_config/*`)
+- `theme-config`: branding (logos, colours, slides, help tour) (`/api/themeConfig/*`)
 - `patient-registration`: registration fields: show / hide, mandatory, labels, validations (`/api/pr/*`)
 
 API docs at `/docs`. Uploaded images and published bundles live in `PUBLIC_DIR`
@@ -30,14 +30,10 @@ Run seeders after their migrations. Each seeder runs once (tracked in `Sequelize
 
 ## Naming
 
-JSON is **camelCase everywhere**: request bodies, responses and each module's entry in
-the published bundle (e.g. `isEnabled`, `isMandatory`). Database columns stay snake_case
-through Sequelize's `underscored: true`. Modules ported from IH keep IH's structure,
-endpoints and **data values** exactly as IH has them (field keys such as `p_first_name`,
-enum values, audit activity strings); only property names become camelCase.
-
-Exception, kept for now: the `theme-config` and `config` output still uses IH's names
-(`theme_config`, `default_value`, `help_tour_config`, `version`, `published_at`,
-`published_by`). Converting it changes what the apps read, so it is a separate change.
+**camelCase everywhere** the API or the apps see a name: paths (`/api/themeConfig`),
+request bodies, responses, the published bundle (`themeConfig`, `patientRegistration`,
+`publishedAt`), and keys (`primaryColor`, `firstName`, `postalCode`). Modules ported from
+IH keep IH's structure and behaviour, with IH's snake_case names converted. Only database
+tables and columns stay snake_case, through Sequelize's `underscored: true`.
 
 Port: `3004`. Modules planned: master data CRUD, feature flags engine (Nepal gating for IHRDMP-627 Stage-3), theme, patient-registration schema, visit-section schema, vitals, LCG/partograph config, WebRTC settings.

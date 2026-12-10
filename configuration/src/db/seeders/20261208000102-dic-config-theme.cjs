@@ -3,7 +3,7 @@
 const { toBundleThemeConfig } = require('../seed-data/theme-config.cjs');
 
 /**
- * The bundle's `theme_config` entry, unpublished, so the first publish ships the
+ * The bundle's `themeConfig` entry, unpublished, so the first publish ships the
  * default branding. @type {import('sequelize-cli').Migration}
  */
 module.exports = {
@@ -12,7 +12,7 @@ module.exports = {
     const value = JSON.stringify(toBundleThemeConfig());
     await queryInterface.bulkInsert('dic_config', [
       {
-        key: 'theme_config',
+        key: 'themeConfig',
         value,
         type: 'array',
         default_value: value,
@@ -23,6 +23,6 @@ module.exports = {
     ]);
   },
   async down(queryInterface) {
-    await queryInterface.bulkDelete('dic_config', { key: 'theme_config' });
+    await queryInterface.bulkDelete('dic_config', { key: 'themeConfig' });
   },
 };

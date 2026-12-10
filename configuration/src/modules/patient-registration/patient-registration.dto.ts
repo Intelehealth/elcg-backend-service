@@ -1,23 +1,23 @@
 import { z } from 'zod';
 
-/** Field keys. IH's, unchanged, plus `p_alternate_phone_number`, which IH has no key for. */
+/** Field keys. IH's, unchanged, plus `alternatePhoneNumber`, which IH has no key for. */
 export const PR_KEY = {
-  PROFILE_PHOTO: 'p_profile_photo',
-  FIRST_NAME: 'p_first_name',
-  MIDDLE_NAME: 'p_middle_name',
-  LAST_NAME: 'p_last_name',
-  GENDER: 'p_gender',
-  DATE_OF_BIRTH: 'p_date_of_birth',
-  AGE: 'p_age',
-  PHONE_NUMBER: 'p_phone_number',
-  ALTERNATE_PHONE_NUMBER: 'p_alternate_phone_number',
-  COUNTRY: 'a_country',
-  STATE: 'a_state',
-  DISTRICT: 'a_district',
-  VILLAGE_TOWN_CITY: 'a_village_town_city',
-  ADDRESS_LINE_1: 'a_corresponding_address_1',
-  ADDRESS_LINE_2: 'a_corresponding_address_2',
-  POSTAL_CODE: 'a_postal_address',
+  PROFILE_PHOTO: 'profilePhoto',
+  FIRST_NAME: 'firstName',
+  MIDDLE_NAME: 'middleName',
+  LAST_NAME: 'lastName',
+  GENDER: 'gender',
+  DATE_OF_BIRTH: 'dateOfBirth',
+  AGE: 'age',
+  PHONE_NUMBER: 'phoneNumber',
+  ALTERNATE_PHONE_NUMBER: 'alternatePhoneNumber',
+  COUNTRY: 'country',
+  STATE: 'state',
+  DISTRICT: 'district',
+  VILLAGE_TOWN_CITY: 'villageTownCity',
+  ADDRESS_LINE_1: 'addressLine1',
+  ADDRESS_LINE_2: 'addressLine2',
+  POSTAL_CODE: 'postalCode',
 } as const;
 
 /** `dic_config` key, and so the bundle property, the fields are published under. */

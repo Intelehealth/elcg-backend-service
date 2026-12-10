@@ -78,8 +78,8 @@ export async function publish(actor: AuditActor): Promise<{ version: number }> {
   const bundle: PublishedConfig = {
     ...toBundle(rows),
     version,
-    published_at: publishedAt.toISOString(),
-    published_by: actor.name,
+    publishedAt: publishedAt.toISOString(),
+    publishedBy: actor.name,
   };
 
   const fileName = `config-${publishedAt.getTime()}.json`;

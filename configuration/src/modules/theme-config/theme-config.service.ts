@@ -100,13 +100,13 @@ async function buildBundleThemeConfig(
     return {
       key: row.key,
       value: row.key === THEME_KEY.IMAGES_WITH_TEXT && value ? JSON.parse(value) : value,
-      default_value: row.defaultValue,
+      defaultValue: row.defaultValue,
     };
   });
 }
 
 /**
- * Stores one key, rewrites the bundle's `theme_config` entry (unpublished) and writes the
+ * Stores one key, rewrites the bundle's `themeConfig` entry (unpublished) and writes the
  * audit entry, all in one transaction. The bundle is read inside the transaction so it
  * sees the new value.
  */
@@ -194,7 +194,7 @@ export function describeSlideUpload(file?: Express.Multer.File) {
     mimetype: file.mimetype,
     filename: file.filename,
     size: file.size,
-    image_path: toPublicPath(file.path),
+    imagePath: toPublicPath(file.path),
   };
 }
 

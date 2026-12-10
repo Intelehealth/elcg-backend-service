@@ -77,7 +77,7 @@ describe('seed data', () => {
   });
 
   it('the seeded bundle entry is what the service builds', async () => {
-    const id = await fieldId('p_profile_photo');
+    const id = await fieldId('profilePhoto');
     await put(`/updateIsEditable/${id}`, { isEditable: true });
     await put(`/updateIsEditable/${id}`, { isEditable: false });
     expect(await bundle()).toEqual(seedData.toBundlePatientRegistration());
@@ -102,7 +102,7 @@ describe('GET /api/pr/all', () => {
     expect(res.body.patientRegistration.personal[1]).toMatchObject({
       id: expect.any(Number),
       name: 'First Name',
-      key: 'p_first_name',
+      key: 'firstName',
       isMandatory: true,
       isEditable: false,
       isEnabled: true,
@@ -116,18 +116,18 @@ describe('GET /api/pr/all', () => {
 
 describe('PUT /api/pr/updateIsEnabled/:id', () => {
   it('403 for a nurse', async () => {
-    const id = await fieldId('p_middle_name');
+    const id = await fieldId('middleName');
     expect((await put(`/updateIsEnabled/${id}`, { isEnabled: false }, nurseAuth())).status).toBe(403);
   });
 
   it('hides a field, rewrites the bundle entry unpublished and audits it', async () => {
-    const id = await fieldId('p_middle_name');
+    const id = await fieldId('middleName');
     const res = await put(`/updateIsEnabled/${id}`, { isEnabled: false });
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ success: true });
 
-    expect((await field('p_middle_name')).isEnabled).toBe(false);
-    expect(await bundleField('p_middle_name')).toMatchObject({ isEnabled: false });
+    expect((await field('middleName')).isEnabled).toBe(false);
+    expect(await bundleField('middleName')).toMatchObject({ isEnabled: false });
     const entry = await DicConfig.findOne({ where: { key: 'patientRegistration' } });
     expect(entry?.published).toBe(false);
 
@@ -138,7 +138,7 @@ describe('PUT /api/pr/updateIsEnabled/:id', () => {
   });
 
   it('400 FIELD_LOCKED for a locked field, with IH\'s message', async () => {
-    const res = await put(`/updateIsEnabled/${await fieldId('p_first_name')}`, { isEnabled: false });
+    const res = await put(`/updateIsEnabled/${await fieldId('firstName')}`, { isEnabled: false });
     expect(res.status).toBe(400);
     expect(res.body.error).toMatchObject({
       code: 'FIELD_LOCKED',
@@ -148,7 +148,7 @@ describe('PUT /api/pr/updateIsEnabled/:id', () => {
   });
 
   it('does nothing when the value is unchanged', async () => {
-    const res = await put(`/updateIsEnabled/${await fieldId('p_middle_name')}`, { isEnabled: true });
+    const res = await put(`/updateIsEnabled/${await fieldId('middleName')}`, { isEnabled: true });
     expect(res.status).toBe(200);
     expect(await AuditTrail.count()).toBe(0);
     const entry = await DicConfig.findOne({ where: { key: 'patientRegistration' } });
@@ -158,23 +158,23 @@ describe('PUT /api/pr/updateIsEnabled/:id', () => {
   it('404 for an unknown id; 400 for a bad id or body', async () => {
     expect((await put('/updateIsEnabled/9999', { isEnabled: false })).status).toBe(404);
     expect((await put('/updateIsEnabled/abc', { isEnabled: false })).status).toBe(400);
-    const id = await fieldId('p_middle_name');
+    const id = await fieldId('middleName');
     expect((await put(`/updateIsEnabled/${id}`, { is_enabled: false })).status).toBe(400);
   });
 });
 
 describe('PUT /api/pr/updateIsMandatory/:id', () => {
   it('makes a field optional and audits it', async () => {
-    const res = await put(`/updateIsMandatory/${await fieldId('p_last_name')}`, { isMandatory: false });
+    const res = await put(`/updateIsMandatory/${await fieldId('lastName')}`, { isMandatory: false });
     expect(res.status).toBe(200);
-    expect(await bundleField('p_last_name')).toMatchObject({ isMandatory: false });
+    expect(await bundleField('lastName')).toMatchObject({ isMandatory: false });
     const [audit] = await AuditTrail.findAll();
     expect(audit.activityType).toBe('PATIENT REGISTRATION FIELD MANDATORY STATUS UPDATED');
     expect(audit.description).toBe('"Last Name" patient registration field marked as not mandatory.');
   });
 
   it('400 FIELD_LOCKED for a locked field', async () => {
-    const res = await put(`/updateIsMandatory/${await fieldId('p_date_of_birth')}`, { isMandatory: false });
+    const res = await put(`/updateIsMandatory/${await fieldId('dateOfBirth')}`, { isMandatory: false });
     expect(res.status).toBe(400);
     expect(res.body.error.message).toBe('Can not update mandatory status for default compulsory field');
   });
@@ -182,9 +182,9 @@ describe('PUT /api/pr/updateIsMandatory/:id', () => {
 
 describe('PUT /api/pr/updateIsEditable/:id', () => {
   it('changes a locked field too, as IH does', async () => {
-    const res = await put(`/updateIsEditable/${await fieldId('p_first_name')}`, { isEditable: true });
+    const res = await put(`/updateIsEditable/${await fieldId('firstName')}`, { isEditable: true });
     expect(res.status).toBe(200);
-    expect(await bundleField('p_first_name')).toMatchObject({ isEditable: true });
+    expect(await bundleField('firstName')).toMatchObject({ isEditable: true });
     const [audit] = await AuditTrail.findAll();
     expect(audit.activityType).toBe('PATIENT REGISTRATION FIELD EDITABLE STATUS UPDATED');
   });
@@ -194,14 +194,14 @@ describe('PUT /api/pr/updateValidations/:id', () => {
   const phone = { minLength: 11, maxLength: 11, callingCode: '+880' };
 
   it('sets an 11-digit mobile, copies it to Alternate Mobile and audits old and new', async () => {
-    const res = await put(`/updateValidations/${await fieldId('p_phone_number')}`, { validations: phone });
+    const res = await put(`/updateValidations/${await fieldId('phoneNumber')}`, { validations: phone });
     expect(res.status).toBe(200);
 
     const expected = { charset: 'digits', ...phone };
-    expect((await field('p_phone_number')).validations).toEqual(expected);
-    expect((await field('p_alternate_phone_number')).validations).toEqual(expected);
-    expect(await bundleField('p_phone_number')).toMatchObject({ validations: expected });
-    expect(await bundleField('p_alternate_phone_number')).toMatchObject({ validations: expected });
+    expect((await field('phoneNumber')).validations).toEqual(expected);
+    expect((await field('alternatePhoneNumber')).validations).toEqual(expected);
+    expect(await bundleField('phoneNumber')).toMatchObject({ validations: expected });
+    expect(await bundleField('alternatePhoneNumber')).toMatchObject({ validations: expected });
 
     const [audit] = await AuditTrail.findAll();
     expect(audit.activityType).toBe('PATIENT REGISTRATION FIELD VALIDATION UPDATED');
@@ -217,17 +217,17 @@ describe('PUT /api/pr/updateValidations/:id', () => {
     ['an unknown setting', { ...phone, pattern: '.*' }],
     ['another charset', { ...phone, charset: 'letters' }],
   ])('400 VALIDATION_ERROR for %s', async (_case, validations) => {
-    const res = await put(`/updateValidations/${await fieldId('p_phone_number')}`, { validations });
+    const res = await put(`/updateValidations/${await fieldId('phoneNumber')}`, { validations });
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('VALIDATION_ERROR');
     expect(await AuditTrail.count()).toBe(0);
   });
 
   it('sets a 4-digit postal code; the charset is filled in when omitted', async () => {
-    const id = await fieldId('a_postal_address');
+    const id = await fieldId('postalCode');
     const res = await put(`/updateValidations/${id}`, { validations: { minLength: 4, maxLength: 4 } });
     expect(res.status).toBe(200);
-    expect((await field('a_postal_address')).validations).toEqual({
+    expect((await field('postalCode')).validations).toEqual({
       charset: 'digits',
       minLength: 4,
       maxLength: 4,
@@ -235,7 +235,7 @@ describe('PUT /api/pr/updateValidations/:id', () => {
     expect((await put(`/updateValidations/${id}`, { validations: { minLength: 2, maxLength: 4 } })).status).toBe(400);
   });
 
-  it.each(['p_first_name', 'a_village_town_city', 'a_corresponding_address_1', 'p_gender'])(
+  it.each(['firstName', 'villageTownCity', 'addressLine1', 'gender'])(
     '400 VALIDATIONS_NOT_CONFIGURABLE for %s (fixed in Phase 1)',
     async (key) => {
       const res = await put(`/updateValidations/${await fieldId(key)}`, {
@@ -247,30 +247,30 @@ describe('PUT /api/pr/updateValidations/:id', () => {
   );
 
   it('turns Age off for capture mode dob, and on again for either', async () => {
-    const id = await fieldId('p_date_of_birth');
+    const id = await fieldId('dateOfBirth');
     const dob = { captureMode: 'dob', minAgeYears: 13, belowMinAge: 'warn', maxAgeYears: 99 };
     expect((await put(`/updateValidations/${id}`, { validations: dob })).status).toBe(200);
-    expect((await field('p_age')).isEnabled).toBe(false);
-    expect(await bundleField('p_age')).toMatchObject({ isEnabled: false });
+    expect((await field('age')).isEnabled).toBe(false);
+    expect(await bundleField('age')).toMatchObject({ isEnabled: false });
 
     const either = { ...dob, captureMode: 'either' };
     expect((await put(`/updateValidations/${id}`, { validations: either })).status).toBe(200);
-    expect((await field('p_age')).isEnabled).toBe(true);
+    expect((await field('age')).isEnabled).toBe(true);
   });
 
   it('keeps the age guardrails (10 to 99) and the under-age warning', async () => {
-    const id = await fieldId('p_date_of_birth');
+    const id = await fieldId('dateOfBirth');
     const base = { captureMode: 'either', minAgeYears: 13, maxAgeYears: 99 };
     expect((await put(`/updateValidations/${id}`, { validations: { ...base, minAgeYears: 9 } })).status).toBe(400);
     expect((await put(`/updateValidations/${id}`, { validations: { ...base, maxAgeYears: 100 } })).status).toBe(400);
     expect((await put(`/updateValidations/${id}`, { validations: { ...base, belowMinAge: 'block' } })).status).toBe(400);
 
     expect((await put(`/updateValidations/${id}`, { validations: { ...base, minAgeYears: 12 } })).status).toBe(200);
-    expect((await field('p_date_of_birth')).validations).toEqual({ ...base, minAgeYears: 12, belowMinAge: 'warn' });
+    expect((await field('dateOfBirth')).validations).toEqual({ ...base, minAgeYears: 12, belowMinAge: 'warn' });
   });
 
   it('400 FIELD_FOLLOWS_PARENT for Alternate Mobile and Age', async () => {
-    for (const key of ['p_alternate_phone_number', 'p_age']) {
+    for (const key of ['alternatePhoneNumber', 'age']) {
       const res = await put(`/updateValidations/${await fieldId(key)}`, { validations: phone });
       expect(res.status).toBe(400);
       expect(res.body.error.code).toBe('FIELD_FOLLOWS_PARENT');
@@ -278,7 +278,7 @@ describe('PUT /api/pr/updateValidations/:id', () => {
   });
 
   it('does nothing when the validations are unchanged, whatever their key order', async () => {
-    const res = await put(`/updateValidations/${await fieldId('p_phone_number')}`, {
+    const res = await put(`/updateValidations/${await fieldId('phoneNumber')}`, {
       validations: { callingCode: '+91', maxLength: 10, minLength: 10, charset: 'digits' },
     });
     expect(res.status).toBe(200);
@@ -289,15 +289,15 @@ describe('PUT /api/pr/updateValidations/:id', () => {
 describe('PUT /api/pr/updateLabel/:id', () => {
   it('sets the label per language and audits it', async () => {
     const label = { en: 'Mobile Number', hi: 'मोबाइल नंबर' };
-    const res = await put(`/updateLabel/${await fieldId('p_phone_number')}`, { label });
+    const res = await put(`/updateLabel/${await fieldId('phoneNumber')}`, { label });
     expect(res.status).toBe(200);
-    expect(await bundleField('p_phone_number')).toMatchObject({ label });
+    expect(await bundleField('phoneNumber')).toMatchObject({ label });
     const [audit] = await AuditTrail.findAll();
     expect(audit.activityType).toBe('PATIENT REGISTRATION FIELD LABEL UPDATED');
   });
 
   it('400 for a language that is not active, or without English', async () => {
-    const id = await fieldId('p_phone_number');
+    const id = await fieldId('phoneNumber');
     const inactive = await put(`/updateLabel/${id}`, { label: { en: 'Mobile', ne: 'मोबाइल' } });
     expect(inactive.status).toBe(400);
     expect(inactive.body.error.code).toBe('LABEL_LANGUAGE_NOT_SUPPORTED');
@@ -307,13 +307,13 @@ describe('PUT /api/pr/updateLabel/:id', () => {
 
 describe('publish', () => {
   it('ships patientRegistration in the published bundle', async () => {
-    await put(`/updateIsEnabled/${await fieldId('a_postal_address')}`, { isEnabled: false });
+    await put(`/updateIsEnabled/${await fieldId('postalCode')}`, { isEnabled: false });
     expect((await request(app).post('/api/config/publish').set('Authorization', adminAuth())).status).toBe(200);
 
     const res = await request(app).get('/api/config/getPublishedConfig');
     expect(res.status).toBe(200);
     expect(res.body.patientRegistration.address).toContainEqual(
-      expect.objectContaining({ key: 'a_postal_address', isEnabled: false }),
+      expect.objectContaining({ key: 'postalCode', isEnabled: false }),
     );
   });
 });
