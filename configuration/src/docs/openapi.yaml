@@ -33,6 +33,8 @@ tags:
     description: Published config bundle (IH ConfigRoutes). Reads are public.
   - name: Theme Config
     description: Branding — logos, colours, slides, help tour (IH ThemeConfigRoutes)
+  - name: Patient Registration
+    description: Registration fields — show / hide, mandatory, labels, validations (IH PatientRegistrationRoutes)
 
 security:
   - bearerAuth: []
@@ -84,6 +86,37 @@ components:
         platform: { type: string, enum: [Mobile, Webapp, Both], nullable: true }
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
+
+    PatientRegistrationField:
+      type: object
+      description: One field as published in the bundle.
+      properties:
+        name: { type: string, example: Phone Number }
+        key: { type: string, example: p_phone_number }
+        isMandatory: { type: boolean }
+        isEditable: { type: boolean }
+        isEnabled: { type: boolean }
+        validations:
+          type: object
+          nullable: true
+          additionalProperties: true
+          example: { charset: digits, minLength: 10, maxLength: 10, callingCode: '+91' }
+        label:
+          type: object
+          nullable: true
+          additionalProperties: { type: string }
+          example: { en: Mobile Number }
+
+    PatientRegistrationAdminField:
+      allOf:
+        - $ref: '#/components/schemas/PatientRegistrationField'
+        - type: object
+          properties:
+            id: { type: integer }
+            isLocked: { type: boolean }
+            platform: { type: string, enum: [Mobile, Webapp, Both], nullable: true }
+            createdAt: { type: string, format: date-time }
+            updatedAt: { type: string, format: date-time }
 
     Specialization:
       type: object
@@ -434,6 +467,12 @@ paths:
                   version: { type: integer, example: 3 }
                   published_at: { type: string, format: date-time, example: '2026-12-08T10:15:30.000Z' }
                   published_by: { type: string, description: Display name of the admin who published, example: Test Admin }
+                  patientRegistration:
+                    type: object
+                    description: Registration fields grouped by section (personal, address)
+                    additionalProperties:
+                      type: array
+                      items: { $ref: '#/components/schemas/PatientRegistrationField' }
                   theme_config:
                     type: array
                     items: { $ref: '#/components/schemas/ThemeConfigBundleItem' }
@@ -610,3 +649,140 @@ paths:
         '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/pr/all:
+    get:
+      tags: [Patient Registration]
+      summary: Every registration field grouped by section, with admin details
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  patientRegistration:
+                    type: object
+                    additionalProperties:
+                      type: array
+                      items: { $ref: '#/components/schemas/PatientRegistrationAdminField' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/pr/updateIsEnabled/{id}:
+    put:
+      tags: [Patient Registration]
+      summary: Show or hide a field; locked fields refuse (Admin only)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [isEnabled]
+              properties:
+                isEnabled: { type: boolean }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/pr/updateIsMandatory/{id}:
+    put:
+      tags: [Patient Registration]
+      summary: Make a field mandatory or optional; locked fields refuse (Admin only)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [isMandatory]
+              properties:
+                isMandatory: { type: boolean }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/pr/updateIsEditable/{id}:
+    put:
+      tags: [Patient Registration]
+      summary: Whether a field can be changed after registration (Admin only)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [isEditable]
+              properties:
+                isEditable: { type: boolean }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/pr/updateValidations/{id}:
+    put:
+      tags: [Patient Registration]
+      summary: Replace a field's validations, checked against its guardrails (Admin only)
+      description: Only Date of birth (captureMode, minAgeYears, maxAgeYears), Mobile (minLength, maxLength, callingCode), Postal code (minLength, maxLength) and Country (defaultValue); guardrails from the Numeric Ranges sheet. Mobile's settings are copied to Alternate Mobile; Date of birth's captureMode turns Age on or off.
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [validations]
+              properties:
+                validations:
+                  type: object
+                  additionalProperties: true
+                  example: { minLength: 11, maxLength: 11, callingCode: '+880' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/pr/updateLabel/{id}:
+    put:
+      tags: [Patient Registration]
+      summary: Replace a field's label per language (Admin only)
+      description: English is required; other codes must be active master-data languages.
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [label]
+              properties:
+                label:
+                  type: object
+                  additionalProperties: { type: string }
+                  example: { en: Mobile Number, hi: मोबाइल नंबर }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }

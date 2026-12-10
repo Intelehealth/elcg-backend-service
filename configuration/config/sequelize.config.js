@@ -16,8 +16,10 @@ const common = {
   define: { underscored: true, timestamps: true },
   logging: false,
 
-  // Record which seeders ran, so `npm run seed` is safe to repeat. The default
-  // ('none') re-runs every seeder and fails on the unique keys.
+  /*
+   * Record which seeders ran (table `SequelizeData`), so `npm run seed` is safe to
+   * repeat. The default ('none') re-runs every seeder and fails on the unique keys.
+   */
   seederStorage: 'sequelize',
 };
 

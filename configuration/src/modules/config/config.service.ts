@@ -56,7 +56,7 @@ export async function getPublishedConfig(): Promise<PublishedConfig> {
 
   const filePath = resolveInside(CONFIGS_DIR, latest.path);
   if (!filePath || !fs.existsSync(filePath)) {
-    // The DB row outlived its file: PUBLIC_DIR was not on a persistent volume.
+    /* The DB row outlived its file: PUBLIC_DIR was not on a persistent volume. */
     throw new HttpError(500, 'PUBLISHED_CONFIG_MISSING', 'Published config file not found');
   }
   return JSON.parse(await fs.promises.readFile(filePath, 'utf8')) as PublishedConfig;

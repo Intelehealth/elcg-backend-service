@@ -15,7 +15,7 @@ and login, before anyone signs in.
 
 ## How it works
 
-- `dic_config` holds one row per bundle key (`theme_config`, …). The module that owns a
+- `dic_config` holds one row per bundle key (`theme_config`, `patientRegistration`, …). The module that owns a
   key rewrites it on every change and sets `published = false`.
 - `publish` refuses with `400 NOTHING_TO_PUBLISH` when every key is already published.
   Otherwise it writes `PUBLIC_DIR/configs/config-<ms>.json`, adds a `dic_publish` row,

@@ -11,6 +11,7 @@ import docsRoutes from '@/modules/docs/docs.routes';
 import masterDataRoutes from '@/modules/master-data/master-data.routes';
 import configRoutes from '@/modules/config/config.routes';
 import themeConfigRoutes from '@/modules/theme-config/theme-config.routes';
+import patientRegistrationRoutes from '@/modules/patient-registration/patient-registration.routes';
 import { PUBLIC_DIR } from '@/utils/public-dir';
 import '@/db/models';
 
@@ -41,13 +42,16 @@ export function createApp(): Application {
   app.use('/', docsRoutes);
   app.use('/config', masterDataRoutes);
 
-  // Ported from IH under IH's paths: the config bundle and branding.
+  /* Ported from IH under IH's paths: the config bundle, branding, patient registration. */
   app.use('/api/config', configRoutes);
   app.use('/api/theme_config', themeConfigRoutes);
+  app.use('/api/pr', patientRegistrationRoutes);
 
-  // Uploaded theme images and published bundles, served as IH serves `dist/public`
-  // (`/assets/images/logo-….png`). Cross-origin so the web app on another host can
-  // render the logos; helmet's default would block it.
+  /*
+   * Uploaded theme images and published bundles, served as IH serves `dist/public`
+   * (`/assets/images/logo-….png`). Cross-origin so the web app on another host can
+   * render the logos; helmet's default would block it.
+   */
   app.use(
     express.static(PUBLIC_DIR, {
       index: false,

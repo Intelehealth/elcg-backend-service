@@ -174,7 +174,7 @@ export async function updateThemeConfig(
 
     await saveThemeValue(input.key, value, actor, `Updated "${input.key}" in theme config.`);
   } catch (err) {
-    // Nothing points at the upload yet, so it can go.
+    /* Nothing points at the upload yet, so it can go. */
     discardUpload(file);
     throw err;
   }
