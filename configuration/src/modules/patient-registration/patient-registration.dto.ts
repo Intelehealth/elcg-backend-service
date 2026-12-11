@@ -1,18 +1,17 @@
 import { z } from 'zod';
 
-/** Field keys. IH's, unchanged, plus `alternatePhoneNumber`, which IH has no key for. */
+/** Field keys, as the eZazi Phase 1 config names them. */
 export const PR_KEY = {
-  PROFILE_PHOTO: 'profilePhoto',
   FIRST_NAME: 'firstName',
   MIDDLE_NAME: 'middleName',
   LAST_NAME: 'lastName',
   GENDER: 'gender',
   DATE_OF_BIRTH: 'dateOfBirth',
   AGE: 'age',
-  PHONE_NUMBER: 'phoneNumber',
-  ALTERNATE_PHONE_NUMBER: 'alternatePhoneNumber',
+  MOBILE_NUMBER: 'mobileNumber',
+  ALTERNATE_MOBILE_NUMBER: 'alternateMobileNumber',
   COUNTRY: 'country',
-  STATE: 'state',
+  PROVINCE: 'province',
   DISTRICT: 'district',
   VILLAGE_TOWN_CITY: 'villageTownCity',
   ADDRESS_LINE_1: 'addressLine1',
@@ -20,18 +19,15 @@ export const PR_KEY = {
   POSTAL_CODE: 'postalCode',
 } as const;
 
-/** `dic_config` key, and so the bundle property, the fields are published under. */
-export const PATIENT_REGISTRATION_BUNDLE_KEY = 'patientRegistration';
+/** `dic_config` key the registration is published under: `bundle.screens.registration`. */
+export const PATIENT_REGISTRATION_BUNDLE_KEY = 'screens.registration';
 
-/** Character sets a text field accepts. Fixed per field: an admin cannot change it. */
-export const CHARSET = {
-  /** Letters of any script, with combining marks (`\p{L}\p{M}`). */
-  LETTERS: 'letters',
-  /** `letters` plus digits of any script (`\p{N}`). */
-  LETTERS_DIGITS: 'lettersDigits',
-  /** ASCII digits 0-9. */
-  DIGITS: 'digits',
-} as const;
+/**
+ * A field's `pattern`: a regex its value must match, or null for none. Fixed in Phase 1
+ * (regex configuration is Phase 2), so an admin may send it only as null. A `Number`
+ * input takes digits only; the input type says so, without a pattern.
+ */
+const FixedPattern = z.null().default(null);
 
 export const CAPTURE_MODES = ['dob', 'age', 'either'] as const;
 
@@ -39,7 +35,8 @@ export const CAPTURE_MODES = ['dob', 'age', 'either'] as const;
  * Below the minimum age the app warns and lets the user carry on. Fixed: Phase 1 has no
  * hard block (configurability matrix, "Fix First" 4).
  */
-export const BELOW_MIN_AGE_WARN = 'warn';
+export const BELOW_MIN_AGE = 'softWarning';
+export const AGE_UNIT = 'years';
 
 /**
  * Product guardrails, from the configurability matrix's "Numeric Ranges" sheet. An admin
@@ -73,60 +70,82 @@ const minNotAboveMax = {
   issue: { message: 'minLength must not be greater than maxLength', path: ['minLength'] },
 };
 
-const PhoneValidations = z
+const MobileValidation = z
   .object({
-    charset: z.literal(CHARSET.DIGITS).default(CHARSET.DIGITS),
     minLength: boundedInt('minLength', GUARDRAIL.PHONE_DIGITS),
     maxLength: boundedInt('maxLength', GUARDRAIL.PHONE_DIGITS),
+    pattern: FixedPattern,
     callingCode: z.string().regex(/^\+\d{1,4}$/, 'callingCode must look like +91'),
   })
   .strict()
   .refine(minNotAboveMax.check, minNotAboveMax.issue);
 
-const PostalCodeValidations = z
+const PostalCodeValidation = z
   .object({
-    charset: z.literal(CHARSET.DIGITS).default(CHARSET.DIGITS),
     minLength: boundedInt('minLength', GUARDRAIL.POSTAL_CODE_DIGITS),
     maxLength: boundedInt('maxLength', GUARDRAIL.POSTAL_CODE_DIGITS),
+    pattern: FixedPattern,
   })
   .strict()
   .refine(minNotAboveMax.check, minNotAboveMax.issue);
 
-/** Date of birth also drives Age: capture mode, under-age warning threshold, max age. */
-const DateOfBirthValidations = z
+/** Date of birth: the latest date allowed, `value` years before today (-13 = 13 years ago). */
+const DateOfBirthValidation = z
   .object({
-    captureMode: z.enum(CAPTURE_MODES),
-    minAgeYears: boundedInt('minAgeYears', GUARDRAIL.AGE_YEARS),
-    belowMinAge: z.literal(BELOW_MIN_AGE_WARN).default(BELOW_MIN_AGE_WARN),
-    maxAgeYears: boundedInt('maxAgeYears', GUARDRAIL.AGE_YEARS),
+    maxDate: z
+      .object({
+        value: boundedInt('maxDate.value', {
+          min: -GUARDRAIL.AGE_YEARS.max,
+          max: -GUARDRAIL.AGE_YEARS.min,
+        }),
+        unit: z.literal(AGE_UNIT).default(AGE_UNIT),
+      })
+      .strict(),
+    belowMinAge: z.literal(BELOW_MIN_AGE).default(BELOW_MIN_AGE),
   })
-  .strict()
-  .refine((v) => v.minAgeYears < v.maxAgeYears, {
-    message: 'minAgeYears must be less than maxAgeYears',
-    path: ['minAgeYears'],
-  });
-
-const CountryValidations = z
-  .object({ defaultValue: z.string().trim().min(1).max(100) })
   .strict();
 
+const AgeValidation = z
+  .object({
+    min: boundedInt('min', GUARDRAIL.AGE_YEARS),
+    max: boundedInt('max', GUARDRAIL.AGE_YEARS),
+    unit: z.literal(AGE_UNIT).default(AGE_UNIT),
+    belowMinAge: z.literal(BELOW_MIN_AGE).default(BELOW_MIN_AGE),
+  })
+  .strict()
+  .refine((v) => v.min < v.max, { message: 'min must be less than max', path: ['min'] });
+
 /**
- * What `updateValidations` accepts, per field: the "Other Phase 1 configuration" column
- * of the configurability matrix. Any other field's validations are fixed (names, village
- * and address lines: character-set configuration is Phase 2), and a field in
- * `FOLLOWS_FIELD` takes them from another field.
+ * What `updateValidation` accepts, per field: the "Other Phase 1 configuration" column of
+ * the configurability matrix. Any other field's validation is fixed (names, village and
+ * address lines: pattern configuration is Phase 2), and a field in `FOLLOWS_FIELD` takes it
+ * from another field.
  */
 export const FIELD_VALIDATION_SCHEMAS: Readonly<Record<string, z.ZodTypeAny>> = {
-  [PR_KEY.DATE_OF_BIRTH]: DateOfBirthValidations,
-  [PR_KEY.PHONE_NUMBER]: PhoneValidations,
-  [PR_KEY.COUNTRY]: CountryValidations,
-  [PR_KEY.POSTAL_CODE]: PostalCodeValidations,
+  [PR_KEY.DATE_OF_BIRTH]: DateOfBirthValidation,
+  [PR_KEY.AGE]: AgeValidation,
+  [PR_KEY.MOBILE_NUMBER]: MobileValidation,
+  [PR_KEY.POSTAL_CODE]: PostalCodeValidation,
 };
 
-/** Fields whose validations follow another field's, and that field's key. */
+/** Fields whose validation follows another field's, and that field's key. */
 export const FOLLOWS_FIELD: Readonly<Record<string, string>> = {
-  [PR_KEY.ALTERNATE_PHONE_NUMBER]: PR_KEY.PHONE_NUMBER,
-  [PR_KEY.AGE]: PR_KEY.DATE_OF_BIRTH,
+  [PR_KEY.ALTERNATE_MOBILE_NUMBER]: PR_KEY.MOBILE_NUMBER,
+};
+
+/**
+ * What `updateSettings` accepts, per field. The given settings replace those keys; the
+ * field's fixed settings (`source`, `derivedFrom`) stay.
+ */
+export const FIELD_SETTINGS_SCHEMAS: Readonly<Record<string, z.ZodTypeAny>> = {
+  [PR_KEY.DATE_OF_BIRTH]: z.object({ captureMode: z.enum(CAPTURE_MODES) }).strict(),
+  [PR_KEY.COUNTRY]: z
+    .object({
+      defaultValue: z.string().trim().min(1).max(100).nullable().optional(),
+      hideWhenSingleOption: z.boolean().optional(),
+    })
+    .strict()
+    .refine((v) => Object.keys(v).length > 0, 'Give defaultValue or hideWhenSingleOption'),
 };
 
 /** `/:id` of every write. */
@@ -136,9 +155,14 @@ export const UpdateIsEnabledSchema = z.object({ isEnabled: z.boolean() });
 export const UpdateIsMandatorySchema = z.object({ isMandatory: z.boolean() });
 export const UpdateIsEditableSchema = z.object({ isEditable: z.boolean() });
 
-/** The whole validations object; checked per field by the service. */
-export const UpdateValidationsSchema = z.object({
-  validations: z.record(z.string(), z.unknown()),
+/** The whole validation object; checked per field by the service. */
+export const UpdateValidationSchema = z.object({
+  validation: z.record(z.string(), z.unknown()),
+});
+
+/** Settings to change; checked per field by the service. */
+export const UpdateSettingsSchema = z.object({
+  settings: z.record(z.string(), z.unknown()),
 });
 
 /** The field's label per language. English is required: the apps fall back to it. */
@@ -151,29 +175,52 @@ export const UpdateLabelSchema = z.object({
     .refine((label) => typeof label.en === 'string', 'label.en is required'),
 });
 
-export type FieldValidations = Record<string, unknown>;
+export type FieldValidation = Record<string, unknown>;
+export type FieldSettings = Record<string, unknown>;
 export type FieldLabel = Record<string, string>;
-export type DateOfBirthValidations = z.infer<typeof DateOfBirthValidations>;
-
-/** One field as published in the bundle, grouped by section. */
-export interface PatientRegistrationBundleField {
-  name: string;
-  key: string;
-  isMandatory: boolean;
-  isEditable: boolean;
+export interface FieldOption {
+  value: string;
+  label: FieldLabel;
   isEnabled: boolean;
-  validations: FieldValidations | null;
-  label: FieldLabel | null;
 }
+export type DateOfBirthValidation = z.infer<typeof DateOfBirthValidation>;
+export type AgeValidation = z.infer<typeof AgeValidation>;
 
-/** One field as `GET /api/pr/all` returns it: the bundle's view plus admin details. */
-export interface PatientRegistrationAdminField extends PatientRegistrationBundleField {
+/**
+ * One field as published, in the config's property order. `isEditable`, `validation` and
+ * `options` are left out where they do not apply; `settings` are spread at the end.
+ */
+export type RegistrationField = {
+  key: string;
+  label: FieldLabel | null;
+  inputType: string;
+  isEnabled: boolean;
+  isMandatory: boolean;
+  isEditable?: boolean;
+  validation?: FieldValidation;
+  options?: FieldOption[];
+} & FieldSettings;
+
+/** One field as `GET /api/pr/all` returns it: the published view plus admin details. */
+export type RegistrationAdminField = RegistrationField & {
   id: number;
+  name: string;
   isLocked: boolean;
   platform: string | null;
   createdAt: Date;
   updatedAt: Date;
+};
+
+/** One section: its fields, and for `address` the hierarchy levels. */
+export interface RegistrationSection<F> {
+  key: string;
+  label: FieldLabel | null;
+  isEnabled: boolean;
+  addressHierarchy?: { levels: F[] };
+  fields: F[];
 }
 
-/** Fields grouped by lower-cased section (`personal`, `address`), as IH groups them. */
-export type FieldsBySection<T> = Record<string, T[]>;
+/** `screens.registration` */
+export interface Registration<F> {
+  sections: RegistrationSection<F>[];
+}

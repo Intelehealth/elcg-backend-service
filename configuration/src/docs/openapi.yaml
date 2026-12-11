@@ -5,8 +5,8 @@ info:
   description: |
     Configuration service — master data, feature flags, theme, dynamic schemas.
     Modules: health, master-data (BE-CFG-MD-01), the config bundle
-    (`/api/config/*`), branding (`/api/themeConfig/*`) and patient registration
-    (`/api/pr/*`), ported from the IH configuration-microservice. Every property
+    (`/api/config/*`), branding (`/api/themeConfig/*`), patient registration
+    (`/api/pr/*`) and features (`/api/feature/*`), ported from the IH configuration-microservice. Every property
     name and key is camelCase.
 
     Auth: every non-health endpoint requires a Bearer JWT issued by auth-gateway.
@@ -34,8 +34,10 @@ tags:
     description: Published config bundle (IH ConfigRoutes). Reads are public.
   - name: Theme Config
     description: Branding — logos, colours, slides, help tour (IH ThemeConfigRoutes)
+  - name: Features
+    description: App features switched on or off (IH FeaturesRoutes)
   - name: Patient Registration
-    description: Registration fields — show / hide, mandatory, labels, validations (IH PatientRegistrationRoutes)
+    description: Registration fields — show / hide, mandatory, editable, labels, validation, settings (IH PatientRegistrationRoutes)
 
 security:
   - bearerAuth: []
@@ -88,36 +90,85 @@ components:
         createdAt: { type: string, format: date-time }
         updatedAt: { type: string, format: date-time }
 
-    PatientRegistrationField:
+    RegistrationField:
       type: object
-      description: One field as published in the bundle.
+      description: >-
+        One field as published. isEditable, validation and options appear where they apply;
+        settings (captureMode, derivedFrom, source, defaultValue, hideWhenSingleOption) follow.
+      required: [key, label, inputType, isEnabled, isMandatory]
       properties:
-        name: { type: string, example: Phone Number }
-        key: { type: string, example: phoneNumber }
-        isMandatory: { type: boolean }
-        isEditable: { type: boolean }
-        isEnabled: { type: boolean }
-        validations:
-          type: object
-          nullable: true
-          additionalProperties: true
-          example: { charset: digits, minLength: 10, maxLength: 10, callingCode: '+91' }
+        key: { type: string, example: mobileNumber }
         label:
           type: object
-          nullable: true
           additionalProperties: { type: string }
-          example: { en: Mobile Number }
+          example: { en: Mobile No. }
+        inputType: { type: string, example: Number }
+        isEnabled: { type: boolean }
+        isMandatory: { type: boolean }
+        isEditable: { type: boolean }
+        validation:
+          type: object
+          additionalProperties: true
+          example: { minLength: 10, maxLength: 10, pattern: null, callingCode: '+91' }
+        options:
+          type: array
+          items:
+            type: object
+            properties:
+              value: { type: string }
+              label: { type: object, additionalProperties: { type: string } }
+              isEnabled: { type: boolean }
+      additionalProperties: true
 
-    PatientRegistrationAdminField:
+    RegistrationAdminField:
       allOf:
-        - $ref: '#/components/schemas/PatientRegistrationField'
+        - $ref: '#/components/schemas/RegistrationField'
         - type: object
           properties:
             id: { type: integer }
+            name: { type: string, example: Mobile Number }
             isLocked: { type: boolean }
             platform: { type: string, enum: [Mobile, Webapp, Both], nullable: true }
             createdAt: { type: string, format: date-time }
             updatedAt: { type: string, format: date-time }
+
+    Registration:
+      type: object
+      description: screens.registration
+      properties:
+        sections:
+          type: array
+          items:
+            type: object
+            properties:
+              key: { type: string, example: address }
+              label: { type: object, additionalProperties: { type: string } }
+              isEnabled: { type: boolean }
+              addressHierarchy:
+                type: object
+                properties:
+                  levels:
+                    type: array
+                    items: { $ref: '#/components/schemas/RegistrationField' }
+              fields:
+                type: array
+                items: { $ref: '#/components/schemas/RegistrationField' }
+
+    Feature:
+      type: object
+      properties:
+        id: { type: integer }
+        key: { type: string, example: viewLcg }
+        name: { type: string, example: View LCG }
+        isEnabled: { type: boolean }
+        settings:
+          type: object
+          nullable: true
+          additionalProperties: true
+          example: { paperSize: A4 }
+        platform: { type: string, enum: [Mobile, Webapp, Both], nullable: true }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
 
     Specialization:
       type: object
@@ -468,12 +519,22 @@ paths:
                   version: { type: integer, example: 3 }
                   publishedAt: { type: string, format: date-time, example: '2026-12-08T10:15:30.000Z' }
                   publishedBy: { type: string, description: Display name of the admin who published, example: Test Admin }
-                  patientRegistration:
+                  features:
                     type: object
-                    description: Registration fields grouped by section (personal, address)
+                    description: Each feature keyed by its key, settings next to isEnabled
                     additionalProperties:
-                      type: array
-                      items: { $ref: '#/components/schemas/PatientRegistrationField' }
+                      type: object
+                      properties:
+                        isEnabled: { type: boolean }
+                      additionalProperties: true
+                    example:
+                      stage4: { isEnabled: true }
+                      chat: { isEnabled: false }
+                      viewLcg: { isEnabled: true, paperSize: A4 }
+                  screens:
+                    type: object
+                    properties:
+                      registration: { $ref: '#/components/schemas/Registration' }
                   themeConfig:
                     type: array
                     items: { $ref: '#/components/schemas/ThemeConfigBundleItem' }
@@ -654,7 +715,7 @@ paths:
   /api/pr/all:
     get:
       tags: [Patient Registration]
-      summary: Every registration field grouped by section, with admin details
+      summary: The registration as published, each field with its admin details
       responses:
         '200':
           description: OK
@@ -663,11 +724,10 @@ paths:
               schema:
                 type: object
                 properties:
-                  patientRegistration:
-                    type: object
-                    additionalProperties:
-                      type: array
-                      items: { $ref: '#/components/schemas/PatientRegistrationAdminField' }
+                  registration:
+                    allOf:
+                      - $ref: '#/components/schemas/Registration'
+                    description: Same shape as screens.registration; fields are RegistrationAdminField
         '401': { $ref: '#/components/responses/Unauthorized' }
 
   /api/pr/updateIsEnabled/{id}:
@@ -736,11 +796,15 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
-  /api/pr/updateValidations/{id}:
+  /api/pr/updateValidation/{id}:
     put:
       tags: [Patient Registration]
-      summary: Replace a field's validations, checked against its guardrails (Admin only)
-      description: Only Date of birth (captureMode, minAgeYears, maxAgeYears), Mobile (minLength, maxLength, callingCode), Postal code (minLength, maxLength) and Country (defaultValue); guardrails from the Numeric Ranges sheet. Mobile's settings are copied to Alternate Mobile; Date of birth's captureMode turns Age on or off.
+      summary: Replace a field's validation, checked against its guardrails (Admin only)
+      description: >-
+        Only Mobile (minLength, maxLength, callingCode; 7-15 digits, copied to Alternate Mobile),
+        Postal code (minLength, maxLength; 3-10 digits), Date of birth (maxDate.value, -99 to -10)
+        and Age (min, max; 10-99). Date of birth and Age share the minimum age. belowMinAge is
+        always softWarning; pattern is fixed (null).
       parameters:
         - { in: path, name: id, required: true, schema: { type: integer } }
       requestBody:
@@ -749,12 +813,40 @@ paths:
           application/json:
             schema:
               type: object
-              required: [validations]
+              required: [validation]
               properties:
-                validations:
+                validation:
                   type: object
                   additionalProperties: true
                   example: { minLength: 11, maxLength: 11, callingCode: '+880' }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/pr/updateSettings/{id}:
+    put:
+      tags: [Patient Registration]
+      summary: Change a field's settings (Admin only)
+      description: >-
+        Only Date of birth (captureMode dob, age or either) and Country (defaultValue,
+        hideWhenSingleOption). Fixed settings (source, derivedFrom) stay.
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [settings]
+              properties:
+                settings:
+                  type: object
+                  additionalProperties: true
+                  example: { captureMode: either }
       responses:
         '200': { $ref: '#/components/responses/Success' }
         '400': { $ref: '#/components/responses/ValidationError' }
@@ -780,7 +872,64 @@ paths:
                 label:
                   type: object
                   additionalProperties: { type: string }
-                  example: { en: Mobile Number, hi: मोबाइल नंबर }
+                  example: { en: Mobile No., hi: मोबाइल नंबर }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/feature/all:
+    get:
+      tags: [Features]
+      summary: Every feature
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  features:
+                    type: array
+                    items: { $ref: '#/components/schemas/Feature' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/feature/getByKey/{key}:
+    get:
+      tags: [Features]
+      summary: One feature by key
+      parameters:
+        - { in: path, name: key, required: true, schema: { type: string, example: chat } }
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  feature: { $ref: '#/components/schemas/Feature' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/feature/updateIsEnabled/{id}:
+    put:
+      tags: [Features]
+      summary: Switch a feature on or off (Admin only)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [isEnabled]
+              properties:
+                isEnabled: { type: boolean }
       responses:
         '200': { $ref: '#/components/responses/Success' }
         '400': { $ref: '#/components/responses/ValidationError' }

@@ -34,10 +34,20 @@ export function parseValue(type: ConfigValueType, value: string | null): unknown
   }
 }
 
+/**
+ * Every key with its parsed value. A dotted key nests: `screens.registration` becomes
+ * `bundle.screens.registration`, so several modules can each own one part of `screens`.
+ */
 function toBundle(rows: DicConfig[]): ConfigBundle {
   const bundle: ConfigBundle = {};
   for (const row of rows) {
-    bundle[row.key] = parseValue(row.type, row.value);
+    const path = row.key.split('.');
+    const leaf = path.pop() as string;
+    let parent = bundle;
+    for (const part of path) {
+      parent = (parent[part] ??= {}) as ConfigBundle;
+    }
+    parent[leaf] = parseValue(row.type, row.value);
   }
   return bundle;
 }

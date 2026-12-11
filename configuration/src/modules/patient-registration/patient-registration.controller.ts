@@ -7,12 +7,13 @@ import {
   UpdateIsEnabledSchema,
   UpdateIsMandatorySchema,
   UpdateLabelSchema,
-  UpdateValidationsSchema,
+  UpdateSettingsSchema,
+  UpdateValidationSchema,
 } from '@/modules/patient-registration/patient-registration.dto';
 
 /** `GET /api/pr/all` */
 export async function getAll(_req: Request, res: Response): Promise<void> {
-  res.status(200).json({ patientRegistration: await patientRegistrationService.getAll() });
+  res.status(200).json({ registration: await patientRegistrationService.getAll() });
 }
 
 /** `PUT /api/pr/updateIsEnabled/:id` */
@@ -39,11 +40,19 @@ export async function updateIsEditable(req: Request, res: Response): Promise<voi
   res.status(200).json({ success: true });
 }
 
-/** `PUT /api/pr/updateValidations/:id` */
-export async function updateValidations(req: Request, res: Response): Promise<void> {
+/** `PUT /api/pr/updateValidation/:id` */
+export async function updateValidation(req: Request, res: Response): Promise<void> {
   const { id } = FieldIdParam.parse(req.params);
-  const { validations } = UpdateValidationsSchema.parse(req.body);
-  await patientRegistrationService.updateValidations(id, validations, actorFrom(req));
+  const { validation } = UpdateValidationSchema.parse(req.body);
+  await patientRegistrationService.updateValidation(id, validation, actorFrom(req));
+  res.status(200).json({ success: true });
+}
+
+/** `PUT /api/pr/updateSettings/:id` */
+export async function updateSettings(req: Request, res: Response): Promise<void> {
+  const { id } = FieldIdParam.parse(req.params);
+  const { settings } = UpdateSettingsSchema.parse(req.body);
+  await patientRegistrationService.updateSettings(id, settings, actorFrom(req));
   res.status(200).json({ success: true });
 }
 

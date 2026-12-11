@@ -9,20 +9,27 @@ import {
   CANT_UPDATE_ENABLED_IF_LOCKED,
   CANT_UPDATE_MANDATORY_IF_LOCKED,
   FIELD_NOT_FOUND,
+  FIELD_SETTINGS_SCHEMAS,
   FIELD_VALIDATION_SCHEMAS,
   FOLLOWS_FIELD,
   PATIENT_REGISTRATION_BUNDLE_KEY,
   PR_KEY,
 } from '@/modules/patient-registration/patient-registration.dto';
 import type { AuditActor } from '@/modules/audit-trail/audit-trail.repository';
-import type { PatientRegistrationField } from '@/modules/patient-registration/patient-registration.model';
 import type {
-  DateOfBirthValidations,
+  PatientRegistrationField,
+  PatientRegistrationSection,
+} from '@/modules/patient-registration/patient-registration.model';
+import type {
+  AgeValidation,
+  DateOfBirthValidation,
   FieldLabel,
-  FieldsBySection,
-  FieldValidations,
-  PatientRegistrationAdminField,
-  PatientRegistrationBundleField,
+  FieldSettings,
+  FieldValidation,
+  Registration,
+  RegistrationAdminField,
+  RegistrationField,
+  RegistrationSection,
 } from '@/modules/patient-registration/patient-registration.dto';
 
 /** JSON with object keys sorted, so two values compare equal whatever their key order. */
@@ -34,22 +41,28 @@ function canonicalJson(value: unknown): string {
   );
 }
 
-function toBundleField(row: PatientRegistrationField): PatientRegistrationBundleField {
-  return {
-    name: row.name,
+/** A field as published, in the config's property order. */
+function toField(row: PatientRegistrationField): RegistrationField {
+  const field: RegistrationField = {
     key: row.key,
-    isMandatory: Boolean(row.isMandatory),
-    isEditable: Boolean(row.isEditable),
-    isEnabled: Boolean(row.isEnabled),
-    validations: row.validations ?? null,
     label: row.label ?? null,
+    inputType: row.inputType,
+    isEnabled: Boolean(row.isEnabled),
+    isMandatory: Boolean(row.isMandatory),
   };
+  if (row.isEditable !== null && row.isEditable !== undefined) {
+    field.isEditable = Boolean(row.isEditable);
+  }
+  if (row.validation) field.validation = row.validation;
+  if (row.options) field.options = row.options;
+  return { ...field, ...(row.settings ?? {}) };
 }
 
-function toAdminField(row: PatientRegistrationField): PatientRegistrationAdminField {
+function toAdminField(row: PatientRegistrationField): RegistrationAdminField {
   return {
     id: row.id,
-    ...toBundleField(row),
+    name: row.name,
+    ...toField(row),
     isLocked: Boolean(row.isLocked),
     platform: row.platform,
     createdAt: row.createdAt,
@@ -57,21 +70,33 @@ function toAdminField(row: PatientRegistrationField): PatientRegistrationAdminFi
   };
 }
 
-/** Groups fields by lower-cased section (`personal`, `address`), keeping their order. */
-function groupBySection<T>(
+/**
+ * The fields grouped into their sections, in seed order. Address hierarchy levels go in
+ * the section's `addressHierarchy.levels`, every other field in `fields`.
+ */
+function toRegistration<F>(
+  sections: PatientRegistrationSection[],
   rows: PatientRegistrationField[],
-  toItem: (row: PatientRegistrationField) => T,
-): FieldsBySection<T> {
-  const grouped: FieldsBySection<T> = {};
-  for (const row of rows) {
-    const section = row.section.toLowerCase();
-    (grouped[section] ??= []).push(toItem(row));
-  }
-  return grouped;
+  toItem: (row: PatientRegistrationField) => F,
+): Registration<F> {
+  return {
+    sections: sections.map((section) => {
+      const inSection = rows.filter((row) => row.section === section.key);
+      const levels = inSection.filter((row) => row.isHierarchyLevel).map(toItem);
+      const out: RegistrationSection<F> = {
+        key: section.key,
+        label: section.label ?? null,
+        isEnabled: Boolean(section.isEnabled),
+        ...(levels.length ? { addressHierarchy: { levels } } : {}),
+        fields: inSection.filter((row) => !row.isHierarchyLevel).map(toItem),
+      };
+      return out;
+    }),
+  };
 }
 
 async function findFieldOrThrow(id: number): Promise<PatientRegistrationField> {
-  const field = await patientRegistrationRepository.findById(id);
+  const field = await patientRegistrationRepository.findFieldById(id);
   if (!field) {
     throw new HttpError(404, 'FIELD_NOT_FOUND', FIELD_NOT_FOUND);
   }
@@ -79,7 +104,7 @@ async function findFieldOrThrow(id: number): Promise<PatientRegistrationField> {
 }
 
 /**
- * Applies a change, rewrites the bundle's `patientRegistration` entry (unpublished) and
+ * Applies a change, rewrites the bundle's `screens.registration` entry (unpublished) and
  * writes the audit entry, all in one transaction. The bundle is read inside the
  * transaction so it sees the change.
  */
@@ -91,19 +116,26 @@ async function saveChange(
 ): Promise<void> {
   await sequelize.transaction(async (transaction) => {
     await apply(transaction);
-    const rows = await patientRegistrationRepository.findAll(transaction);
+    const [sections, rows] = await Promise.all([
+      patientRegistrationRepository.findAllSections(transaction),
+      patientRegistrationRepository.findAllFields(transaction),
+    ]);
     await configRepository.updateConfigValue(
       PATIENT_REGISTRATION_BUNDLE_KEY,
-      JSON.stringify(groupBySection(rows, toBundleField)),
+      JSON.stringify(toRegistration(sections, rows, toField)),
       transaction,
     );
     await auditTrailRepository.record(actor, activity, description, transaction);
   });
 }
 
-/** Every field grouped by section, with the admin details (`id`, `isLocked`, …). */
-export async function getAll(): Promise<FieldsBySection<PatientRegistrationAdminField>> {
-  return groupBySection(await patientRegistrationRepository.findAll(), toAdminField);
+/** The registration as published, each field with its admin details (`id`, `isLocked`, …). */
+export async function getAll(): Promise<Registration<RegistrationAdminField>> {
+  const [sections, rows] = await Promise.all([
+    patientRegistrationRepository.findAllSections(),
+    patientRegistrationRepository.findAllFields(),
+  ]);
+  return toRegistration(sections, rows, toAdminField);
 }
 
 /** Shows or hides a field. Locked fields cannot change; an unchanged value is a no-op. */
@@ -122,7 +154,7 @@ export async function updateIsEnabled(
     actor,
     AUDIT_ACTIVITY.PATIENT_REGISTRATION_FIELD_STATUS_UPDATED,
     `${isEnabled ? 'Enabled' : 'Disabled'} "${field.name}" patient registration field.`,
-    (transaction) => patientRegistrationRepository.updateById(id, { isEnabled }, transaction),
+    (transaction) => patientRegistrationRepository.updateFieldById(id, { isEnabled }, transaction),
   );
 }
 
@@ -142,36 +174,42 @@ export async function updateIsMandatory(
     actor,
     AUDIT_ACTIVITY.PATIENT_REGISTRATION_FIELD_MANDATORY_STATUS_UPDATED,
     `"${field.name}" patient registration field marked as ${isMandatory ? 'mandatory' : 'not mandatory'}.`,
-    (transaction) => patientRegistrationRepository.updateById(id, { isMandatory }, transaction),
+    (transaction) => patientRegistrationRepository.updateFieldById(id, { isMandatory }, transaction),
   );
 }
 
-/** Whether a field can be changed after registration. Not limited by `isLocked`, as in IH. */
+/**
+ * Whether a field can be changed after registration. Not limited by `isLocked`, as in IH.
+ * Gender and the address hierarchy levels have no such setting.
+ */
 export async function updateIsEditable(
   id: number,
   isEditable: boolean,
   actor: AuditActor,
 ): Promise<void> {
   const field = await findFieldOrThrow(id);
+  if (field.isEditable === null || field.isEditable === undefined) {
+    throw new HttpError(400, 'EDITABLE_NOT_APPLICABLE', `"${field.name}" has no editable setting`);
+  }
   if (Boolean(field.isEditable) === isEditable) return;
 
   await saveChange(
     actor,
     AUDIT_ACTIVITY.PATIENT_REGISTRATION_FIELD_EDITABLE_STATUS_UPDATED,
     `"${field.name}" patient registration field marked as ${isEditable ? 'editable' : 'not editable'}.`,
-    (transaction) => patientRegistrationRepository.updateById(id, { isEditable }, transaction),
+    (transaction) => patientRegistrationRepository.updateFieldById(id, { isEditable }, transaction),
   );
 }
 
 /**
- * Replaces a field's validations after checking them against its schema and guardrails.
- * Only Date of birth, Mobile, Country and Postal code take them.
- * Mobile's digit range and calling code are copied to Alternate Mobile; Date of birth's
- * capture mode turns Age on (`age`, `either`) or off (`dob`).
+ * Replaces a field's validation after checking it against its schema and guardrails.
+ * Only Date of birth, Age, Mobile and Postal code take one. Mobile's is copied to
+ * Alternate Mobile. Date of birth and Age share the minimum age: a change to either
+ * (`maxDate.value` = -`min`) updates the other.
  */
-export async function updateValidations(
+export async function updateValidation(
   id: number,
-  validations: FieldValidations,
+  validation: FieldValidation,
   actor: AuditActor,
 ): Promise<void> {
   const field = await findFieldOrThrow(id);
@@ -180,43 +218,110 @@ export async function updateValidations(
     throw new HttpError(
       400,
       'FIELD_FOLLOWS_PARENT',
-      `"${field.name}" takes its validations from "${parent}"`,
+      `"${field.name}" takes its validation from "${parent}"`,
     );
   }
   const schema = FIELD_VALIDATION_SCHEMAS[field.key];
   if (!schema) {
     throw new HttpError(
       400,
-      'VALIDATIONS_NOT_CONFIGURABLE',
-      `"${field.name}" validations cannot be changed`,
+      'VALIDATION_NOT_CONFIGURABLE',
+      `"${field.name}" validation cannot be changed`,
     );
   }
 
-  const next = schema.parse(validations) as FieldValidations;
-  if (canonicalJson(next) === canonicalJson(field.validations)) return;
+  const next = schema.parse(validation) as FieldValidation;
+  if (canonicalJson(next) === canonicalJson(field.validation)) return;
+
+  const linked = await linkedAgeChange(field.key, next);
 
   await saveChange(
     actor,
     AUDIT_ACTIVITY.PATIENT_REGISTRATION_FIELD_VALIDATION_UPDATED,
-    `Old validation ${JSON.stringify(field.validations)} New validation ${JSON.stringify(next)} for "${field.name}" patient registration field.`,
+    `Old validation ${JSON.stringify(field.validation)} New validation ${JSON.stringify(next)} for "${field.name}" patient registration field.`,
     async (transaction) => {
-      await patientRegistrationRepository.updateById(id, { validations: next }, transaction);
-      if (field.key === PR_KEY.PHONE_NUMBER) {
-        await patientRegistrationRepository.updateByKey(
-          PR_KEY.ALTERNATE_PHONE_NUMBER,
-          { validations: next },
+      await patientRegistrationRepository.updateFieldById(id, { validation: next }, transaction);
+      if (field.key === PR_KEY.MOBILE_NUMBER) {
+        await patientRegistrationRepository.updateFieldByKey(
+          PR_KEY.ALTERNATE_MOBILE_NUMBER,
+          { validation: next },
           transaction,
         );
       }
-      if (field.key === PR_KEY.DATE_OF_BIRTH) {
-        const { captureMode } = next as DateOfBirthValidations;
-        await patientRegistrationRepository.updateByKey(
-          PR_KEY.AGE,
-          { isEnabled: captureMode !== 'dob' },
+      if (linked) {
+        await patientRegistrationRepository.updateFieldByKey(
+          linked.key,
+          { validation: linked.validation },
           transaction,
         );
       }
     },
+  );
+}
+
+/**
+ * Date of birth and Age share the minimum age. Returns the other field's updated
+ * validation for a change to one of them, or null. Refuses a minimum age that is not
+ * below Age's maximum.
+ */
+async function linkedAgeChange(
+  key: string,
+  next: FieldValidation,
+): Promise<{ key: string; validation: FieldValidation } | null> {
+  if (key === PR_KEY.DATE_OF_BIRTH) {
+    const age = await patientRegistrationRepository.findFieldByKey(PR_KEY.AGE);
+    const current = age?.validation as AgeValidation | null | undefined;
+    if (!current) return null;
+    const minAge = -(next as DateOfBirthValidation).maxDate.value;
+    if (minAge >= current.max) {
+      throw new HttpError(
+        400,
+        'VALIDATION_ERROR',
+        `The minimum age (${minAge}) must be below Age's maximum (${current.max})`,
+      );
+    }
+    return { key: PR_KEY.AGE, validation: { ...current, min: minAge } };
+  }
+  if (key === PR_KEY.AGE) {
+    const dob = await patientRegistrationRepository.findFieldByKey(PR_KEY.DATE_OF_BIRTH);
+    const current = dob?.validation as DateOfBirthValidation | null | undefined;
+    if (!current) return null;
+    const minAge = (next as AgeValidation).min;
+    return {
+      key: PR_KEY.DATE_OF_BIRTH,
+      validation: { ...current, maxDate: { ...current.maxDate, value: -minAge } },
+    };
+  }
+  return null;
+}
+
+/**
+ * Changes a field's settings: Date of birth's `captureMode`, Country's `defaultValue` and
+ * `hideWhenSingleOption`. The given keys replace the stored ones; fixed settings stay.
+ */
+export async function updateSettings(
+  id: number,
+  settings: FieldSettings,
+  actor: AuditActor,
+): Promise<void> {
+  const field = await findFieldOrThrow(id);
+  const schema = FIELD_SETTINGS_SCHEMAS[field.key];
+  if (!schema) {
+    throw new HttpError(
+      400,
+      'SETTINGS_NOT_CONFIGURABLE',
+      `"${field.name}" settings cannot be changed`,
+    );
+  }
+
+  const next = { ...(field.settings ?? {}), ...(schema.parse(settings) as FieldSettings) };
+  if (canonicalJson(next) === canonicalJson(field.settings)) return;
+
+  await saveChange(
+    actor,
+    AUDIT_ACTIVITY.PATIENT_REGISTRATION_FIELD_SETTINGS_UPDATED,
+    `Old settings ${JSON.stringify(field.settings)} New settings ${JSON.stringify(next)} for "${field.name}" patient registration field.`,
+    (transaction) => patientRegistrationRepository.updateFieldById(id, { settings: next }, transaction),
   );
 }
 
@@ -238,6 +343,6 @@ export async function updateLabel(id: number, label: FieldLabel, actor: AuditAct
     actor,
     AUDIT_ACTIVITY.PATIENT_REGISTRATION_FIELD_LABEL_UPDATED,
     `Old label ${JSON.stringify(field.label)} New label ${JSON.stringify(label)} for "${field.name}" patient registration field.`,
-    (transaction) => patientRegistrationRepository.updateById(id, { label }, transaction),
+    (transaction) => patientRegistrationRepository.updateFieldById(id, { label }, transaction),
   );
 }

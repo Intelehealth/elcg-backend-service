@@ -1,69 +1,144 @@
 'use strict';
 
 /**
- * Default patient registration fields: today's eZazi registration form
- * (apps/mobile `features/patient`, ported from the legacy elcg app), so nothing changes
- * for a deployment until an admin changes it.
+ * Default patient registration, shaped as the eZazi Phase 1 config
+ * (`screens.registration.sections`): keys, labels, input types and settings from
+ * "Config response revamp - phase1 (latest).json".
  *
- * Keys and names are IH's; `alternatePhoneNumber` is new. `label.en` is the text
- * the app shows today. No field is editable: eZazi cannot edit a registered patient.
+ * Validation is the JSON's. `pattern: null` puts no character rule on a text field, as the
+ * app does today: names, village and address lines accept any script, spaces and
+ * punctuation, which settles the matrix's "Fix First" 1-3. A `Number` input takes digits
+ * only. Under the minimum age the app warns (`softWarning`) instead of blocking ("Fix
+ * First" 4). Gender offers Female only (Male is switched off): the app registers women.
+ * The postal code length is the default (India) client's; Nepal sets 5 through the admin API.
  *
- * Validations follow the configurability matrix: today's values with its "Fix First"
- * defects fixed. Names and village accept letters of any script plus space, hyphen and
- * apostrophe (1, 2); address lines accept local script and punctuation (3); under the
- * minimum age the app warns instead of blocking (4). The postal code length is the
- * default (India) client's; Nepal sets 5 through the admin API.
+ * `name` is the English name admins see; the apps show `label`.
  */
-const LETTERS = { charset: 'letters', allowedSymbols: " -'", minLength: 1 };
-const PHONE = { charset: 'digits', minLength: 10, maxLength: 10, callingCode: '+91' };
-const ADDRESS_LINE = { charset: 'lettersDigits', allowedSymbols: " ,./-#'", minLength: 1 };
+const MOBILE = { minLength: 10, maxLength: 10, pattern: null, callingCode: '+91' };
+
+const PATIENT_REGISTRATION_SECTIONS = [
+  { key: 'personal', label: { en: 'Personal' }, isEnabled: true, isLocked: true },
+  { key: 'address', label: { en: 'Address' }, isEnabled: true, isLocked: false },
+];
 
 const PATIENT_REGISTRATION_DEFAULTS = [
-  { key: 'profilePhoto', name: 'Profile Photo', section: 'Personal', isEnabled: true, isMandatory: false, isLocked: false, validations: null, label: 'Profile Photo' },
-  { key: 'firstName', name: 'First Name', section: 'Personal', isEnabled: true, isMandatory: true, isLocked: true, validations: LETTERS, label: 'First Name' },
-  { key: 'middleName', name: 'Middle Name', section: 'Personal', isEnabled: true, isMandatory: false, isLocked: false, validations: LETTERS, label: 'Middle Name' },
-  { key: 'lastName', name: 'Last Name', section: 'Personal', isEnabled: true, isMandatory: true, isLocked: false, validations: LETTERS, label: 'Last Name' },
-  { key: 'gender', name: 'Gender', section: 'Personal', isEnabled: true, isMandatory: true, isLocked: true, validations: null, label: 'Gender' },
   {
-    key: 'dateOfBirth', name: 'Date of Birth', section: 'Personal', isEnabled: true, isMandatory: true, isLocked: true,
-    validations: { captureMode: 'either', minAgeYears: 13, belowMinAge: 'warn', maxAgeYears: 99 },
-    label: 'Date of Birth',
+    key: 'firstName', name: 'First Name', section: 'personal', label: 'First Name', inputType: 'Text',
+    isEnabled: true, isMandatory: true, isEditable: true, isLocked: true, validation: { pattern: null, minLength: 1 },
   },
-  { key: 'age', name: 'Age', section: 'Personal', isEnabled: true, isMandatory: true, isLocked: true, validations: null, label: 'Age' },
-  { key: 'phoneNumber', name: 'Phone Number', section: 'Personal', isEnabled: true, isMandatory: false, isLocked: false, validations: PHONE, label: 'Mobile Number' },
-  { key: 'alternatePhoneNumber', name: 'Alternate Phone Number', section: 'Personal', isEnabled: true, isMandatory: false, isLocked: false, validations: PHONE, label: 'Alternate Mobile Number' },
-  { key: 'country', name: 'Country', section: 'Address', isEnabled: true, isMandatory: true, isLocked: false, validations: { defaultValue: 'India' }, label: 'Country' },
-  { key: 'state', name: 'State', section: 'Address', isEnabled: true, isMandatory: true, isLocked: false, validations: null, label: 'Province/State' },
-  { key: 'district', name: 'District', section: 'Address', isEnabled: true, isMandatory: true, isLocked: false, validations: null, label: 'District' },
   {
-    key: 'villageTownCity', name: 'Village/Town/City', section: 'Address', isEnabled: true, isMandatory: true, isLocked: false,
-    validations: LETTERS,
-    label: 'Village/Town/City',
+    key: 'middleName', name: 'Middle Name', section: 'personal', label: 'Middle Name', inputType: 'Text',
+    isEnabled: true, isMandatory: false, isEditable: true, isLocked: false, validation: { minLength: 1 },
   },
-  { key: 'addressLine1', name: 'Corresponding Address 1', section: 'Address', isEnabled: true, isMandatory: false, isLocked: false, validations: ADDRESS_LINE, label: 'Address Line 1' },
-  { key: 'addressLine2', name: 'Corresponding Address 2', section: 'Address', isEnabled: true, isMandatory: false, isLocked: false, validations: ADDRESS_LINE, label: 'Address Line 2' },
-  { key: 'postalCode', name: 'Postal Code', section: 'Address', isEnabled: true, isMandatory: false, isLocked: false, validations: { charset: 'digits', minLength: 6, maxLength: 6 }, label: 'Postal Code' },
-].map((field) => ({ ...field, isEditable: false, platform: 'Mobile', label: { en: field.label } }));
+  {
+    key: 'lastName', name: 'Last Name', section: 'personal', label: 'Last Name', inputType: 'Text',
+    isEnabled: true, isMandatory: true, isEditable: true, isLocked: false, validation: { pattern: null, minLength: 1 },
+  },
+  {
+    key: 'gender', name: 'Gender', section: 'personal', label: 'Gender', inputType: 'Radio buttons',
+    isEnabled: true, isMandatory: true, isEditable: null, isLocked: true,
+    options: [
+      { value: 'Female', label: { en: 'Female' }, isEnabled: true },
+      { value: 'Male', label: { en: 'Male' }, isEnabled: false },
+    ],
+  },
+  {
+    key: 'dateOfBirth', name: 'Date of Birth', section: 'personal', label: 'Date of birth', inputType: 'Date picker',
+    isEnabled: true, isMandatory: true, isEditable: true, isLocked: true,
+    validation: { maxDate: { value: -13, unit: 'years' }, belowMinAge: 'softWarning' },
+    settings: { captureMode: 'dob' },
+  },
+  {
+    key: 'age', name: 'Age', section: 'personal', label: 'Age (years)', inputType: 'Number',
+    isEnabled: true, isMandatory: true, isEditable: true, isLocked: true,
+    validation: { min: 13, max: 99, unit: 'years', belowMinAge: 'softWarning' },
+    settings: { derivedFrom: 'dateOfBirth' },
+  },
+  {
+    key: 'mobileNumber', name: 'Mobile Number', section: 'personal', label: 'Mobile No.', inputType: 'Number',
+    isEnabled: true, isMandatory: false, isEditable: true, isLocked: false, validation: MOBILE,
+  },
+  {
+    key: 'alternateMobileNumber', name: 'Alternate Mobile Number', section: 'personal', label: 'Alternate Mobile No.', inputType: 'Number',
+    isEnabled: true, isMandatory: false, isEditable: true, isLocked: false, validation: MOBILE,
+  },
+  {
+    key: 'country', name: 'Country', section: 'address', label: 'Country', inputType: 'Dropdown', isHierarchyLevel: true,
+    isEnabled: true, isMandatory: true, isEditable: null, isLocked: false,
+    settings: { source: 'masterData', defaultValue: 'India', hideWhenSingleOption: false },
+  },
+  {
+    key: 'province', name: 'Province/State', section: 'address', label: 'Province/State', inputType: 'Dropdown', isHierarchyLevel: true,
+    isEnabled: true, isMandatory: true, isEditable: null, isLocked: false,
+    settings: { source: 'masterData' },
+  },
+  {
+    key: 'district', name: 'District', section: 'address', label: 'District', inputType: 'Dropdown', isHierarchyLevel: true,
+    isEnabled: true, isMandatory: true, isEditable: null, isLocked: false,
+    settings: { source: 'masterData' },
+  },
+  {
+    key: 'villageTownCity', name: 'Village/Town/City', section: 'address', label: 'Village / Town / City', inputType: 'Text',
+    isEnabled: true, isMandatory: true, isEditable: true, isLocked: false, validation: { pattern: null, minLength: 1 },
+    settings: { source: 'freeText' },
+  },
+  {
+    key: 'addressLine1', name: 'Address Line 1', section: 'address', label: 'Address Line 1', inputType: 'Text',
+    isEnabled: true, isMandatory: false, isEditable: true, isLocked: false, validation: { minLength: 1 },
+  },
+  {
+    key: 'addressLine2', name: 'Address Line 2', section: 'address', label: 'Address Line 2', inputType: 'Text',
+    isEnabled: true, isMandatory: false, isEditable: true, isLocked: false, validation: { minLength: 1 },
+  },
+  {
+    key: 'postalCode', name: 'Postal Code', section: 'address', label: 'Postal code', inputType: 'Number',
+    isEnabled: true, isMandatory: false, isEditable: true, isLocked: false,
+    validation: { minLength: 6, maxLength: 6, pattern: null },
+  },
+].map((field) => ({
+  isHierarchyLevel: false,
+  validation: null,
+  options: null,
+  settings: null,
+  ...field,
+  label: { en: field.label },
+  platform: 'Mobile',
+}));
 
-/**
- * The bundle's `patientRegistration` entry, built the way the service builds it:
- * fields grouped by lower-cased section, in seed order.
- */
-function toBundlePatientRegistration() {
-  const grouped = {};
-  for (const f of PATIENT_REGISTRATION_DEFAULTS) {
-    const section = f.section.toLowerCase();
-    (grouped[section] = grouped[section] || []).push({
-      name: f.name,
-      key: f.key,
-      isMandatory: f.isMandatory,
-      isEditable: f.isEditable,
-      isEnabled: f.isEnabled,
-      validations: f.validations,
-      label: f.label,
-    });
-  }
-  return grouped;
+/** One field as published, built the way the service builds it. */
+function toField(f) {
+  const out = {
+    key: f.key,
+    label: f.label,
+    inputType: f.inputType,
+    isEnabled: f.isEnabled,
+    isMandatory: f.isMandatory,
+  };
+  if (f.isEditable !== null) out.isEditable = f.isEditable;
+  if (f.validation) out.validation = f.validation;
+  if (f.options) out.options = f.options;
+  return { ...out, ...(f.settings || {}) };
 }
 
-module.exports = { PATIENT_REGISTRATION_DEFAULTS, toBundlePatientRegistration };
+/** The bundle's `screens.registration` entry, built the way the service builds it. */
+function toBundleRegistration() {
+  return {
+    sections: PATIENT_REGISTRATION_SECTIONS.map((s) => {
+      const inSection = PATIENT_REGISTRATION_DEFAULTS.filter((f) => f.section === s.key);
+      const levels = inSection.filter((f) => f.isHierarchyLevel).map(toField);
+      return {
+        key: s.key,
+        label: s.label,
+        isEnabled: s.isEnabled,
+        ...(levels.length ? { addressHierarchy: { levels } } : {}),
+        fields: inSection.filter((f) => !f.isHierarchyLevel).map(toField),
+      };
+    }),
+  };
+}
+
+module.exports = {
+  PATIENT_REGISTRATION_SECTIONS,
+  PATIENT_REGISTRATION_DEFAULTS,
+  toBundleRegistration,
+};

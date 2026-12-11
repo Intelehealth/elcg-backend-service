@@ -15,13 +15,16 @@ and login, before anyone signs in.
 
 ## How it works
 
-- `dic_config` holds one row per bundle key (`themeConfig`, `patientRegistration`, …). The module that owns a
+- `dic_config` holds one row per bundle key (`themeConfig`, `features`, `screens.registration`, …). The module that owns a
   key rewrites it on every change and sets `published = false`.
 - `publish` refuses with `400 NOTHING_TO_PUBLISH` when every key is already published.
   Otherwise it writes `PUBLIC_DIR/configs/config-<ms>.json`, adds a `dic_publish` row,
   marks every key published and writes a `CONFIG PUBLISHED` audit entry. The version
   is the highest `dic_publish.id` plus one.
 - `getPublishedConfig` reads the file of the latest `dic_publish` row.
+
+A dotted key nests: `screens.registration` is published as `screens: { registration }`, so
+several modules can each own one part of `screens`.
 
 Values are parsed by `dic_config.type`: `array` / `json` as JSON, `number`, `boolean`
 (`1`/`0` or `true`/`false`), `string`.

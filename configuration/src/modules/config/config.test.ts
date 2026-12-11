@@ -34,6 +34,18 @@ describe('GET /api/config/getApplicationConfig', () => {
       welcome: 'Hi',
     });
   });
+
+  it('nests a dotted key, so modules can share a parent such as screens', async () => {
+    await DicConfig.bulkCreate([
+      { key: 'screens.registration', type: 'json', value: '{"sections":[]}', defaultValue: null },
+      { key: 'screens.visitDetails', type: 'json', value: '{"fields":[]}', defaultValue: null },
+    ]);
+    const res = await request(app).get('/api/config/getApplicationConfig');
+    expect(res.body.screens).toEqual({
+      registration: { sections: [] },
+      visitDetails: { fields: [] },
+    });
+  });
 });
 
 describe('GET /api/config/getPublishedConfig', () => {

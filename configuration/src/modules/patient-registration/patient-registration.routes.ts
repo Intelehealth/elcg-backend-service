@@ -6,7 +6,8 @@ import * as patientRegistrationController from '@/modules/patient-registration/p
 
 /**
  * Patient registration fields, ported from IH `PatientRegistrationRoutes`. Mounted at
- * `/api/pr`, so the paths match IH; `updateLabel` is new.
+ * `/api/pr`, as in IH. `updateValidation` is IH's `updateValidations`; `updateSettings` and
+ * `updateLabel` are new.
  *
  * Every route needs a token, as in IH. Writes also need an admin role; IH let any
  * signed-in user change them.
@@ -16,7 +17,7 @@ const adminOnly = requireRoles(...ADMIN_ROLES);
 
 router.use(requireAuth);
 
-/* GET /api/pr/all — every field grouped by section, with admin details */
+/* GET /api/pr/all — the registration as published, with admin details */
 router.get('/all', asyncHandler(patientRegistrationController.getAll));
 
 /* PUT /api/pr/updateIsEnabled/:id — { isEnabled } */
@@ -40,11 +41,18 @@ router.put(
   asyncHandler(patientRegistrationController.updateIsEditable),
 );
 
-/* PUT /api/pr/updateValidations/:id — { validations } */
+/* PUT /api/pr/updateValidation/:id — { validation } */
 router.put(
-  '/updateValidations/:id',
+  '/updateValidation/:id',
   adminOnly,
-  asyncHandler(patientRegistrationController.updateValidations),
+  asyncHandler(patientRegistrationController.updateValidation),
+);
+
+/* PUT /api/pr/updateSettings/:id — { settings } */
+router.put(
+  '/updateSettings/:id',
+  adminOnly,
+  asyncHandler(patientRegistrationController.updateSettings),
 );
 
 /* PUT /api/pr/updateLabel/:id — { label: { en, hi, … } } */

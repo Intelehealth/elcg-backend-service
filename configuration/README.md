@@ -8,6 +8,7 @@ Master data + feature flags + theme + dynamic form schemas.
 - `config`: the published config bundle, public (`/api/config/*`)
 - `theme-config`: branding (logos, colours, slides, help tour) (`/api/themeConfig/*`)
 - `patient-registration`: registration fields: show / hide, mandatory, labels, validations (`/api/pr/*`)
+- `features`: app features switched on or off (`/api/feature/*`)
 
 API docs at `/docs`. Uploaded images and published bundles live in `PUBLIC_DIR`
 (default `dist/public`; run `npm run copy:assets` once in dev for the default images).
@@ -21,7 +22,7 @@ npm run migrate           # run pending migrations
 npm run migrate:status    # which migrations have run
 npm run migrate:undo      # undo the last migration
 npm run migrate:undo:all  # undo every migration (drops all tables)
-npm run seed              # default branding and registration fields, with their bundle entries; safe to repeat
+npm run seed              # default branding, registration fields and features, with their bundle entries; safe to repeat
 npm run seed:undo         # undo the last seeder
 npm run seed:undo:all     # remove all seeded data
 ```
@@ -31,7 +32,7 @@ Run seeders after their migrations. Each seeder runs once (tracked in `Sequelize
 ## Naming
 
 **camelCase everywhere** the API or the apps see a name: paths (`/api/themeConfig`),
-request bodies, responses, the published bundle (`themeConfig`, `patientRegistration`,
+request bodies, responses, the published bundle (`themeConfig`, `screens.registration`,
 `publishedAt`), and keys (`primaryColor`, `firstName`, `postalCode`). Modules ported from
 IH keep IH's structure and behaviour, with IH's snake_case names converted. Only database
 tables and columns stay snake_case, through Sequelize's `underscored: true`.

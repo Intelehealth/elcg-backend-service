@@ -8,4 +8,8 @@ export { AuditTrail } from '@/modules/audit-trail/audit-trail.model';
 export { DicConfig } from '@/modules/config/config.model';
 export { DicPublish } from '@/modules/config/publish.model';
 export { ThemeConfig } from '@/modules/theme-config/theme-config.model';
-export { PatientRegistrationField } from '@/modules/patient-registration/patient-registration.model';
+export {
+  PatientRegistrationField,
+  PatientRegistrationSection,
+} from '@/modules/patient-registration/patient-registration.model';
+export { Feature } from '@/modules/features/features.model';
