@@ -1,0 +1,160 @@
+# patient-registration module
+
+Which registration fields the mobile app shows, which are mandatory and editable, their
+labels per language, validation and settings. Ported from the IH configuration-microservice
+(`PatientRegistrationRoutes` / `PatientRegistrationService`), shaped as the eZazi Phase 1
+config (`Config response revamp - phase1 (latest).json`, `screens.registration`), with the
+settings from the configurability matrix ("1 Patient Registration", "Numeric Ranges").
+
+Every change also rewrites the `screens.registration` entry of the config bundle and marks
+it unpublished. Apps see it after `POST /api/config/publish`, in
+`GET /api/config/getPublishedConfig` under `screens.registration` (see `../config/README.md`).
+
+| Endpoint | Auth | Body | Returns |
+|---|---|---|---|
+| `GET /api/pr/all` | Bearer | | `{ registration: { sections: [...] } }`, each field with `id`, `name`, `isLocked`, `platform`, timestamps |
+| `PUT /api/pr/updateIsEnabled/:id` | Admin | `{ isEnabled }` | `{ success: true }` |
+| `PUT /api/pr/updateIsMandatory/:id` | Admin | `{ isMandatory }` | `{ success: true }` |
+| `PUT /api/pr/updateIsEditable/:id` | Admin | `{ isEditable }` | `{ success: true }` |
+| `PUT /api/pr/updateValidation/:id` | Admin | `{ validation }` | `{ success: true }` |
+| `PUT /api/pr/updateSettings/:id` | Admin | `{ settings }` | `{ success: true }` |
+| `PUT /api/pr/updateLabel/:id` | Admin | `{ label: { en, hi, … } }` | `{ success: true }` |
+
+A write that changes nothing (same value) succeeds without a bundle change or audit entry,
+as in IH.
+
+## Published shape
+
+```json
+"screens": {
+  "registration": {
+    "sections": [
+      { "key": "personal", "label": { "en": "Personal" }, "isEnabled": true, "fields": [
+        { "key": "dateOfBirth", "label": { "en": "Date of birth" }, "inputType": "Date picker",
+          "isEnabled": true, "isMandatory": true, "isEditable": true,
+          "validation": { "maxDate": { "value": -13, "unit": "years" }, "belowMinAge": "softWarning" },
+          "captureMode": "dob" }
+      ] },
+      { "key": "address", "label": { "en": "Address" }, "isEnabled": true,
+        "addressHierarchy": { "levels": [
+          { "key": "country", "label": { "en": "Country" }, "inputType": "Dropdown", "isEnabled": true,
+            "isMandatory": true, "source": "masterData", "defaultValue": "India", "hideWhenSingleOption": false }
+        ] },
+        "fields": [ … ] }
+    ]
+  }
+}
+```
+
+A field has `key`, `label`, `inputType`, `isEnabled`, `isMandatory`, then where they apply
+`isEditable`, `validation` and `options`, then its settings (`captureMode`, `derivedFrom`,
+`source`, `defaultValue`, `hideWhenSingleOption`). Gender and the address hierarchy levels
+have no `isEditable`.
+
+## Fields
+
+Seeded from `src/db/seed-data/patient-registration.cjs`, in this order.
+
+| Section | Key | Label | Input | Mandatory | Locked | Validation / settings |
+|---|---|---|---|---|---|---|
+| personal | `firstName` | First Name | Text | yes | **yes** | `pattern` null, min 1 (fixed) |
+| | `middleName` | Middle Name | Text | | | min 1 (fixed) |
+| | `lastName` | Last Name | Text | yes | | `pattern` null, min 1 (fixed) |
+| | `gender` | Gender | Radio buttons | yes | **yes** | options Female (on), Male (off) |
+| | `dateOfBirth` | Date of birth | Date picker | yes | **yes** | 13 years ago at the latest, `softWarning`; `captureMode` dob |
+| | `age` | Age (years) | Number | yes | **yes** | 13–99, `softWarning`; `derivedFrom` dateOfBirth |
+| | `mobileNumber` | Mobile No. | Number | | | 10–10, `pattern` null, `+91` |
+| | `alternateMobileNumber` | Alternate Mobile No. | Number | | | follows Mobile |
+| address (levels) | `country` | Country | Dropdown | yes | | `source` masterData, `defaultValue` India |
+| | `province` | Province/State | Dropdown | yes | | `source` masterData |
+| | `district` | District | Dropdown | yes | | `source` masterData |
+| address | `villageTownCity` | Village / Town / City | Text | yes | | `pattern` null, min 1 (fixed); `source` freeText |
+| | `addressLine1`, `addressLine2` | Address Line 1, 2 | Text | | | min 1 (fixed) |
+| | `postalCode` | Postal code | Number | | | 6–6, `pattern` null |
+
+Every field with the setting is editable. Sections: `personal` (locked) and `address`;
+no endpoint changes them yet.
+
+## Validation
+
+`updateValidation` replaces a field's whole `validation`. Only the settings the
+configurability matrix lists can be changed; anything else is a `400`.
+
+| Field | Body `validation` | Guardrail |
+|---|---|---|
+| Mobile | `{ minLength, maxLength, callingCode }` | 7–15 digits; `+` and 1–4 digits |
+| Postal code | `{ minLength, maxLength }` | 3–10 digits |
+| Date of birth | `{ maxDate: { value } }` (`-13` = 13 years ago) | -99 to -10 |
+| Age | `{ min, max }` | 10–99; min below max |
+
+- **Date of birth and Age share the minimum age**: changing Date of birth's
+  `maxDate.value` sets Age's `min` (and the reverse). It must stay below Age's `max`.
+- **`belowMinAge` is always `softWarning`** and `unit` always `years`: Phase 1 has no
+  hard block ("Fix First" 4). Both may be left out.
+- **`pattern`** is a regex the value must match, or null for none. It is fixed in Phase 1
+  (regex configuration is Phase 2): it may be left out or sent as null, nothing else.
+  Every field has `pattern` null, as the Phase 1 JSON does, so text fields accept any
+  script, spaces and punctuation, as the app does today. That settles the matrix's "Fix
+  First" 1–3 without a rule.
+- **A `Number` input takes digits only.** The input type says so; there is no separate
+  setting.
+- **Names, village and address lines are fixed** (`400 VALIDATION_NOT_CONFIGURABLE`).
+- **Alternate Mobile follows Mobile**: Mobile's validation is copied to it in the same
+  save, and it cannot be set directly (`400 FIELD_FOLLOWS_PARENT`).
+
+## Settings
+
+`updateSettings` changes the given settings; the field's fixed ones (`source`,
+`derivedFrom`) stay. Other fields: `400 SETTINGS_NOT_CONFIGURABLE`.
+
+| Field | Body `settings` |
+|---|---|
+| Date of birth | `{ captureMode }`: `dob`, `age` or `either` |
+| Country | `{ defaultValue?, hideWhenSingleOption? }` (at least one) |
+
+## Labels
+
+`updateLabel` replaces a field's `label`. English is required (the apps fall back to it);
+every other code must be an active language in master data (`/config/languages`),
+otherwise `400 LABEL_LANGUAGE_NOT_SUPPORTED`. Each label is at most 100 characters.
+
+## Audit
+
+| Change | `activityType` |
+|---|---|
+| show / hide | `PATIENT REGISTRATION FIELD STATUS UPDATED` |
+| mandatory | `PATIENT REGISTRATION FIELD MANDATORY STATUS UPDATED` |
+| editable | `PATIENT REGISTRATION FIELD EDITABLE STATUS UPDATED` |
+| validation | `PATIENT REGISTRATION FIELD VALIDATION UPDATED` (old and new in the description) |
+| settings | `PATIENT REGISTRATION FIELD SETTINGS UPDATED` (old and new) |
+| label | `PATIENT REGISTRATION FIELD LABEL UPDATED` (old and new) |
+
+## Differences from IH
+
+- **Published as `screens.registration.sections`**, the eZazi Phase 1 config shape: sections
+  with a label and on / off, address hierarchy levels apart from the fields, and per field
+  `inputType`, `options`, `captureMode`, `derivedFrom`, `source`, `defaultValue`,
+  `hideWhenSingleOption`. IH publishes `patient_registration: { personal: [], address: [],
+  other: [] }` with `name`, `key`, the flags and `validations`.
+- **camelCase everywhere**: properties and keys (`mobileNumber`, `villageTownCity`;
+  IH `p_phone_number`, `a_village_town_city`). Audit activity types are IH's.
+- **No `Other` section**, no profile photo, and no `patient_reg_address` /
+  `patient_reg_other` flags: eZazi registers Personal and Address only.
+- **New**: `alternateMobileNumber`, `label` per language, `updateLabel`, `updateSettings`.
+  `updateValidation` is IH's `updateValidations`, taking `{ validation }`.
+- **Validation is checked** against each field's settings and guardrails. IH stored any
+  object.
+- **Locked fields return `400 FIELD_LOCKED`**; IH returned `404` with the same message.
+- **Writes need an admin role** (`Admin` / `SystemAdministrator`). IH needed only a token.
+- **Each change commits atomically**: the field(s), the bundle entry and the audit row.
+- **Errors** use the service-wide envelope `{ error: { code, message } }`.
+
+## Files
+
+- `patient-registration.dto.ts`: field keys, validation and settings schemas, guardrails, request schemas, types
+- `patient-registration.service.ts`: locks, linked fields, bundle rebuild, audit
+- `patient-registration.repository.ts`: DB access (sections, fields)
+- `patient-registration.controller.ts` / `patient-registration.routes.ts`: HTTP layer
+- `patient-registration.model.ts`: `mst_patient_registration_section`, `mst_patient_registration`
+- `src/db/migrations/20261209000001-create-mst-patient-registration.cjs`
+- `src/db/seed-data/patient-registration.cjs` and its two seeders (sections and fields, bundle entry)
