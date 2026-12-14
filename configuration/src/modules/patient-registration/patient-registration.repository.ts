@@ -1,5 +1,4 @@
 import { Transaction } from 'sequelize';
-import { MstLanguage } from '@/db/models/mst-language.model';
 import {
   PatientRegistrationField,
   PatientRegistrationSection,
@@ -49,10 +48,4 @@ export async function updateFieldByKey(
   transaction: Transaction,
 ): Promise<void> {
   await PatientRegistrationField.update(changes, { where: { key }, transaction });
-}
-
-/** Codes of the active languages in master data: the languages a label may carry. */
-export async function findActiveLanguageCodes(): Promise<string[]> {
-  const rows = await MstLanguage.findAll({ attributes: ['code'], where: { isActive: true } });
-  return rows.map((row) => row.code);
 }

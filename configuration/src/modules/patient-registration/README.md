@@ -153,7 +153,7 @@ otherwise `400 LABEL_LANGUAGE_NOT_SUPPORTED`. Each label is at most 100 characte
 
 - `patient-registration.dto.ts`: field keys, validation and settings schemas, guardrails, request schemas, types
 - `patient-registration.service.ts`: locks, linked fields, bundle rebuild, audit
-- `patient-registration.repository.ts`: DB access (sections, fields, active language codes)
+- `patient-registration.repository.ts`: DB access (sections, fields)
 - `patient-registration.controller.ts` / `patient-registration.routes.ts`: HTTP layer
 - `patient-registration.model.ts`: `mst_patient_registration_section`, `mst_patient_registration`
 - `src/db/migrations/20261209000001-create-mst-patient-registration.cjs`

@@ -13,3 +13,4 @@ export {
   PatientRegistrationSection,
 } from '@/modules/patient-registration/patient-registration.model';
 export { Feature } from '@/modules/features/features.model';
+export { VisitDetailsField } from '@/modules/visit-details/visit-details.model';

@@ -13,6 +13,7 @@ import configRoutes from '@/modules/config/config.routes';
 import themeConfigRoutes from '@/modules/theme-config/theme-config.routes';
 import patientRegistrationRoutes from '@/modules/patient-registration/patient-registration.routes';
 import featuresRoutes from '@/modules/features/features.routes';
+import visitDetailsRoutes from '@/modules/visit-details/visit-details.routes';
 import { PUBLIC_DIR } from '@/utils/public-dir';
 import '@/db/models';
 
@@ -43,11 +44,12 @@ export function createApp(): Application {
   app.use('/', docsRoutes);
   app.use('/config', masterDataRoutes);
 
-  /* Ported from IH: the config bundle, branding, patient registration, features. */
+  /* The config bundle, branding, patient registration, features (ported from IH), visit details. */
   app.use('/api/config', configRoutes);
   app.use('/api/themeConfig', themeConfigRoutes);
   app.use('/api/pr', patientRegistrationRoutes);
   app.use('/api/feature', featuresRoutes);
+  app.use('/api/visitDetails', visitDetailsRoutes);
 
   /*
    * Uploaded theme images and published bundles, served as IH serves `dist/public`

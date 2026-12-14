@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { LabelSchema } from '@/utils/label';
 
 /** Field keys, as the eZazi Phase 1 config names them. */
 export const PR_KEY = {
@@ -166,14 +167,7 @@ export const UpdateSettingsSchema = z.object({
 });
 
 /** The field's label per language. English is required: the apps fall back to it. */
-export const UpdateLabelSchema = z.object({
-  label: z
-    .record(
-      z.string().regex(/^[a-z]{2,3}$/, 'language codes are ISO 639 codes such as en'),
-      z.string().trim().min(1).max(100),
-    )
-    .refine((label) => typeof label.en === 'string', 'label.en is required'),
-});
+export const UpdateLabelSchema = z.object({ label: LabelSchema });
 
 export type FieldValidation = Record<string, unknown>;
 export type FieldSettings = Record<string, unknown>;

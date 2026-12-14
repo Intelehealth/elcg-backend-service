@@ -5,6 +5,8 @@ import * as patientRegistrationRepository from '@/modules/patient-registration/p
 import * as configRepository from '@/modules/config/config.repository';
 import * as auditTrailRepository from '@/modules/audit-trail/audit-trail.repository';
 import { AUDIT_ACTIVITY, type AuditActivity } from '@/modules/audit-trail/audit-trail.model';
+import { canonicalJson } from '@/utils/canonical-json';
+import { assertActiveLanguages } from '@/utils/label';
 import {
   CANT_UPDATE_ENABLED_IF_LOCKED,
   CANT_UPDATE_MANDATORY_IF_LOCKED,
@@ -31,15 +33,6 @@ import type {
   RegistrationField,
   RegistrationSection,
 } from '@/modules/patient-registration/patient-registration.dto';
-
-/** JSON with object keys sorted, so two values compare equal whatever their key order. */
-function canonicalJson(value: unknown): string {
-  return JSON.stringify(value, (_key, v: unknown) =>
-    v && typeof v === 'object' && !Array.isArray(v)
-      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)))
-      : v,
-  );
-}
 
 /** A field as published, in the config's property order. */
 function toField(row: PatientRegistrationField): RegistrationField {
@@ -328,15 +321,7 @@ export async function updateSettings(
 /** Replaces a field's label per language. Only active master-data languages are accepted. */
 export async function updateLabel(id: number, label: FieldLabel, actor: AuditActor): Promise<void> {
   const field = await findFieldOrThrow(id);
-  const active = new Set(await patientRegistrationRepository.findActiveLanguageCodes());
-  const unknown = Object.keys(label).filter((code) => !active.has(code));
-  if (unknown.length) {
-    throw new HttpError(
-      400,
-      'LABEL_LANGUAGE_NOT_SUPPORTED',
-      `Not an active language: ${unknown.join(', ')}`,
-    );
-  }
+  await assertActiveLanguages(label);
   if (canonicalJson(label) === canonicalJson(field.label)) return;
 
   await saveChange(

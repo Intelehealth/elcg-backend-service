@@ -6,7 +6,7 @@ info:
     Configuration service — master data, feature flags, theme, dynamic schemas.
     Modules: health, master-data (BE-CFG-MD-01), the config bundle
     (`/api/config/*`), branding (`/api/themeConfig/*`), patient registration
-    (`/api/pr/*`) and features (`/api/feature/*`), ported from the IH configuration-microservice. Every property
+    (`/api/pr/*`), features (`/api/feature/*`) and visit details (`/api/visitDetails/*`), ported from the IH configuration-microservice. Every property
     name and key is camelCase.
 
     Auth: every non-health endpoint requires a Bearer JWT issued by auth-gateway.
@@ -36,6 +36,8 @@ tags:
     description: Branding — logos, colours, slides, help tour (IH ThemeConfigRoutes)
   - name: Features
     description: App features switched on or off (IH FeaturesRoutes)
+  - name: Visit Details
+    description: Visit (admission) form fields — show / hide, mandatory, labels, limits, hospital default, risk factor options
   - name: Patient Registration
     description: Registration fields — show / hide, mandatory, editable, labels, validation, settings (IH PatientRegistrationRoutes)
 
@@ -153,6 +155,35 @@ components:
               fields:
                 type: array
                 items: { $ref: '#/components/schemas/RegistrationField' }
+
+    VisitDetailsField:
+      type: object
+      description: >-
+        One visit details field as published. validation, settings (multiSelect, source,
+        defaultValue, derivation) and options appear where they apply.
+      required: [key, label, inputType, isEnabled, isMandatory]
+      properties:
+        key: { type: string, example: totalBirth }
+        label:
+          type: object
+          additionalProperties: { type: string }
+          example: { en: Parity }
+        inputType: { type: string, example: Number }
+        isEnabled: { type: boolean }
+        isMandatory: { type: boolean }
+        validation:
+          type: object
+          additionalProperties: true
+          example: { min: 0, max: 15 }
+        options:
+          type: array
+          items:
+            type: object
+            properties:
+              value: { type: string }
+              label: { type: object, additionalProperties: { type: string } }
+              isEnabled: { type: boolean }
+      additionalProperties: true
 
     Feature:
       type: object
@@ -535,6 +566,12 @@ paths:
                     type: object
                     properties:
                       registration: { $ref: '#/components/schemas/Registration' }
+                      visitDetails:
+                        type: object
+                        properties:
+                          fields:
+                            type: array
+                            items: { $ref: '#/components/schemas/VisitDetailsField' }
                   themeConfig:
                     type: array
                     items: { $ref: '#/components/schemas/ThemeConfigBundleItem' }
@@ -930,6 +967,207 @@ paths:
               required: [isEnabled]
               properties:
                 isEnabled: { type: boolean }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/visitDetails/all:
+    get:
+      tags: [Visit Details]
+      summary: The visit details as published, each field with its admin details
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  visitDetails:
+                    type: object
+                    properties:
+                      fields:
+                        type: array
+                        items:
+                          allOf:
+                            - $ref: '#/components/schemas/VisitDetailsField'
+                            - type: object
+                              properties:
+                                id: { type: integer }
+                                name: { type: string, example: Parity }
+                                section: { type: string, example: obstetricHistory }
+                                isLocked: { type: boolean }
+                                platform: { type: string, nullable: true }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/visitDetails/updateIsEnabled/{id}:
+    put:
+      tags: [Visit Details]
+      summary: Show or hide a field; locked fields refuse (Admin only)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [isEnabled]
+              properties:
+                isEnabled: { type: boolean }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/visitDetails/updateIsMandatory/{id}:
+    put:
+      tags: [Visit Details]
+      summary: Make a field mandatory or optional; locked fields refuse (Admin only)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [isMandatory]
+              properties:
+                isMandatory: { type: boolean }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/visitDetails/updateValidation/{id}:
+    put:
+      tags: [Visit Details]
+      summary: Change a field's limit (Admin only)
+      description: >-
+        Only Parity (max 0-15) and Total abortions (max 0-8), Hospital ID (maxLength 1-20) and Bed number (maxLength 1-10). The rest of each validation is fixed.
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [validation]
+              properties:
+                validation:
+                  type: object
+                  additionalProperties: true
+                  example: { max: 10 }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/visitDetails/updateSettings/{id}:
+    put:
+      tags: [Visit Details]
+      summary: Change Hospital / Maternity's default (Admin only)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [settings]
+              properties:
+                settings:
+                  type: object
+                  additionalProperties: true
+                  example: { defaultValue: District Hospital }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/visitDetails/updateLabel/{id}:
+    put:
+      tags: [Visit Details]
+      summary: Replace a field's label per language (Admin only)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [label]
+              properties:
+                label:
+                  type: object
+                  additionalProperties: { type: string }
+                  example: { en: Total abortions }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/visitDetails/updateOption/{id}:
+    put:
+      tags: [Visit Details]
+      summary: Show / hide or relabel one risk factor option (Admin only)
+      description: >-
+        Only Risk factors. The option value never changes; adding and deleting are Phase 2.
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [value]
+              properties:
+                value: { type: string, example: Syphilis }
+                isEnabled: { type: boolean }
+                label: { type: object, additionalProperties: { type: string } }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/visitDetails/updateOptionOrder/{id}:
+    put:
+      tags: [Visit Details]
+      summary: Reorder the risk factor options (Admin only)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [values]
+              properties:
+                values:
+                  type: array
+                  items: { type: string }
+                  description: Every existing option value exactly once, in the new order
       responses:
         '200': { $ref: '#/components/responses/Success' }
         '400': { $ref: '#/components/responses/ValidationError' }

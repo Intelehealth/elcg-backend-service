@@ -9,6 +9,7 @@ Master data + feature flags + theme + dynamic form schemas.
 - `theme-config`: branding (logos, colours, slides, help tour) (`/api/themeConfig/*`)
 - `patient-registration`: registration fields: show / hide, mandatory, labels, validations (`/api/pr/*`)
 - `features`: app features switched on or off (`/api/feature/*`)
+- `visit-details`: the visit (admission) form fields, options and limits (`/api/visitDetails/*`)
 
 API docs at `/docs`. Uploaded images and published bundles live in `PUBLIC_DIR`
 (default `dist/public`; run `npm run copy:assets` once in dev for the default images).
@@ -22,7 +23,7 @@ npm run migrate           # run pending migrations
 npm run migrate:status    # which migrations have run
 npm run migrate:undo      # undo the last migration
 npm run migrate:undo:all  # undo every migration (drops all tables)
-npm run seed              # default branding, registration fields and features, with their bundle entries; safe to repeat
+npm run seed              # default branding, registration, visit details and features, with their bundle entries; safe to repeat
 npm run seed:undo         # undo the last seeder
 npm run seed:undo:all     # remove all seeded data
 ```
