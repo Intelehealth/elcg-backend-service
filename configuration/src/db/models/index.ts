@@ -14,3 +14,4 @@ export {
 } from '@/modules/patient-registration/patient-registration.model';
 export { Feature } from '@/modules/features/features.model';
 export { VisitDetailsField } from '@/modules/visit-details/visit-details.model';
+export { Stage3Field, Stage3Section } from '@/modules/stage3/stage3.model';

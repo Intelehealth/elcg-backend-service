@@ -1,5 +1,9 @@
 import { z } from 'zod';
 import { LabelSchema, type Label } from '@/utils/label';
+import type { FieldOption } from '@/utils/field-options';
+
+export type { FieldOption } from '@/utils/field-options';
+export { UpdateOptionOrderSchema, UpdateOptionSchema } from '@/utils/field-options';
 
 /** Field keys, as the eZazi Phase 1 config names them. */
 export const VD_KEY = {
@@ -121,27 +125,8 @@ export const UpdateSettingsSchema = z.object({
   settings: z.record(z.string(), z.unknown()),
 });
 
-/** One option to change: show / hide it or relabel it. */
-export const UpdateOptionSchema = z
-  .object({
-    value: z.string().min(1).max(200),
-    isEnabled: z.boolean().optional(),
-    label: LabelSchema.optional(),
-  })
-  .refine((v) => v.isEnabled !== undefined || v.label !== undefined, 'Give isEnabled or label');
-
-/** Every option value of the field, in the new order. */
-export const UpdateOptionOrderSchema = z.object({
-  values: z.array(z.string().min(1).max(200)).min(1),
-});
-
 export type FieldValidation = Record<string, unknown>;
 export type FieldSettings = Record<string, unknown>;
-export interface FieldOption {
-  value: string;
-  label: Label;
-  isEnabled: boolean;
-}
 
 /**
  * One field as published, in the config's property order: base properties, then

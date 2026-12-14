@@ -112,3 +112,4 @@ none of them; add them when the config does.
 - `visit-details.model.ts`: `mst_visit_details`
 - `src/db/migrations/20261211000002-create-mst-visit-details.cjs`
 - `src/db/seed-data/visit-details.cjs` and its two seeders (fields, bundle entry)
+- `src/utils/field-options.ts` (shared with `stage3`): option change and reorder

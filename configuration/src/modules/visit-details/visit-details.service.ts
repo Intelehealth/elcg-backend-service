@@ -7,6 +7,7 @@ import * as auditTrailRepository from '@/modules/audit-trail/audit-trail.reposit
 import { AUDIT_ACTIVITY, type AuditActivity } from '@/modules/audit-trail/audit-trail.model';
 import { canonicalJson } from '@/utils/canonical-json';
 import { assertActiveLanguages, type Label } from '@/utils/label';
+import { changeOption, reorderOptions, type OptionChange } from '@/utils/field-options';
 import {
   CANT_UPDATE_ENABLED_IF_LOCKED,
   CANT_UPDATE_MANDATORY_IF_LOCKED,
@@ -217,35 +218,23 @@ function configurableOptions(field: VisitDetailsField): FieldOption[] {
   return field.options;
 }
 
-/**
- * Shows / hides or relabels one existing option (adding and deleting are Phase 2).
- */
+/** Shows / hides or relabels one existing option (adding and deleting are Phase 2). */
 export async function updateOption(
   id: number,
-  change: { value: string; isEnabled?: boolean; label?: Label },
+  change: OptionChange,
   actor: AuditActor,
 ): Promise<void> {
   const field = await findFieldOrThrow(id);
-  const options = configurableOptions(field);
-  const current = options.find((option) => option.value === change.value);
-  if (!current) {
-    throw new HttpError(404, 'OPTION_NOT_FOUND', `"${field.name}" has no option "${change.value}"`);
-  }
+  const result = changeOption(configurableOptions(field), change, field.name);
   if (change.label) await assertActiveLanguages(change.label);
+  if (!result) return;
 
-  const updated: FieldOption = {
-    value: current.value,
-    label: change.label ?? current.label,
-    isEnabled: change.isEnabled ?? current.isEnabled,
-  };
-  if (canonicalJson(updated) === canonicalJson(current)) return;
-
-  const next = options.map((option) => (option.value === change.value ? updated : option));
   await saveChange(
     actor,
     AUDIT_ACTIVITY.VISIT_DETAILS_OPTION_UPDATED,
-    `Old option ${JSON.stringify(current)} New option ${JSON.stringify(updated)} for "${field.name}" visit details field.`,
-    (transaction) => visitDetailsRepository.updateById(id, { options: next }, transaction),
+    `Old option ${JSON.stringify(result.before)} New option ${JSON.stringify(result.after)} for "${field.name}" visit details field.`,
+    (transaction) =>
+      visitDetailsRepository.updateById(id, { options: result.options }, transaction),
   );
 }
 
@@ -256,23 +245,9 @@ export async function updateOptionOrder(
   actor: AuditActor,
 ): Promise<void> {
   const field = await findFieldOrThrow(id);
-  const options = configurableOptions(field);
-  const existing = options.map((option) => option.value);
-  const sameSet =
-    values.length === existing.length &&
-    new Set(values).size === values.length &&
-    values.every((value) => existing.includes(value));
-  if (!sameSet) {
-    throw new HttpError(
-      400,
-      'OPTION_ORDER_INVALID',
-      'values must list every existing option exactly once',
-    );
-  }
-  if (values.every((value, index) => value === existing[index])) return;
+  const next = reorderOptions(configurableOptions(field), values);
+  if (!next) return;
 
-  const byValue = new Map(options.map((option) => [option.value, option]));
-  const next = values.map((value) => byValue.get(value) as FieldOption);
   await saveChange(
     actor,
     AUDIT_ACTIVITY.VISIT_DETAILS_OPTION_ORDER_UPDATED,

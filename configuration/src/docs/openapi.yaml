@@ -6,7 +6,8 @@ info:
     Configuration service — master data, feature flags, theme, dynamic schemas.
     Modules: health, master-data (BE-CFG-MD-01), the config bundle
     (`/api/config/*`), branding (`/api/themeConfig/*`), patient registration
-    (`/api/pr/*`), features (`/api/feature/*`) and visit details (`/api/visitDetails/*`), ported from the IH configuration-microservice. Every property
+    (`/api/pr/*`), features (`/api/feature/*`), visit details (`/api/visitDetails/*`) and Stage 3
+    (`/api/stage3/*`), ported from the IH configuration-microservice. Every property
     name and key is camelCase.
 
     Auth: every non-health endpoint requires a Bearer JWT issued by auth-gateway.
@@ -38,6 +39,8 @@ tags:
     description: App features switched on or off (IH FeaturesRoutes)
   - name: Visit Details
     description: Visit (admission) form fields — show / hide, mandatory, labels, limits, hospital default, risk factor options
+  - name: Stage 3
+    description: Stage 3 (delivery) form fields — show / hide, mandatory, labels, option lists
   - name: Patient Registration
     description: Registration fields — show / hide, mandatory, editable, labels, validation, settings (IH PatientRegistrationRoutes)
 
@@ -184,6 +187,60 @@ components:
               label: { type: object, additionalProperties: { type: string } }
               isEnabled: { type: boolean }
       additionalProperties: true
+
+    Stage3Field:
+      type: object
+      description: >-
+        One Stage 3 field as published. validation, settings (multiSelect, appliesTo,
+        defaultValue, viabilityThresholdWeeks, codingStandard, classificationStandard) and
+        options appear where they apply.
+      required: [key, label, inputType, isEnabled, isMandatory]
+      properties:
+        key: { type: string, example: modeOfDelivery }
+        label:
+          type: object
+          additionalProperties: { type: string }
+          example: { en: Mode of delivery }
+        inputType: { type: string, example: Dropdown }
+        isEnabled: { type: boolean }
+        isMandatory: { type: boolean }
+        validation: { type: object, additionalProperties: true }
+        appliesTo:
+          type: array
+          items: { type: string }
+          example: [Live Birth]
+        options:
+          type: array
+          items:
+            type: object
+            properties:
+              value: { type: string }
+              label: { type: object, additionalProperties: { type: string } }
+              isEnabled: { type: boolean }
+      additionalProperties: true
+
+    Stage3:
+      type: object
+      properties:
+        sections:
+          type: array
+          items:
+            type: object
+            required: [key, label, isEnabled, fields]
+            properties:
+              key: { type: string, example: newbornDetails }
+              label:
+                type: object
+                additionalProperties: { type: string }
+                example: { en: Newborn details }
+              isEnabled: { type: boolean }
+              repeat:
+                type: object
+                properties:
+                  maxCount: { type: integer, example: 1 }
+              fields:
+                type: array
+                items: { $ref: '#/components/schemas/Stage3Field' }
 
     Feature:
       type: object
@@ -572,6 +629,7 @@ paths:
                           fields:
                             type: array
                             items: { $ref: '#/components/schemas/VisitDetailsField' }
+                      stage3: { $ref: '#/components/schemas/Stage3' }
                   themeConfig:
                     type: array
                     items: { $ref: '#/components/schemas/ThemeConfigBundleItem' }
@@ -1154,6 +1212,173 @@ paths:
     put:
       tags: [Visit Details]
       summary: Reorder the risk factor options (Admin only)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [values]
+              properties:
+                values:
+                  type: array
+                  items: { type: string }
+                  description: Every existing option value exactly once, in the new order
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/stage3/all:
+    get:
+      tags: [Stage 3]
+      summary: Stage 3 as published, each field with its admin details
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  stage3:
+                    type: object
+                    properties:
+                      sections:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            key: { type: string }
+                            label: { type: object, additionalProperties: { type: string } }
+                            isEnabled: { type: boolean }
+                            fields:
+                              type: array
+                              items:
+                                allOf:
+                                  - $ref: '#/components/schemas/Stage3Field'
+                                  - type: object
+                                    properties:
+                                      id: { type: integer }
+                                      name: { type: string, example: Mode of delivery }
+                                      isLocked: { type: boolean, description: Cannot be hidden }
+                                      isMandatoryLocked: { type: boolean, description: Cannot change mandatory }
+                                      followsParent: { type: boolean, description: Shown / required by its parent answer; neither can be set }
+                                      optionRule:
+                                        type: object
+                                        nullable: true
+                                        description: What may be done with the options besides relabelling; null when they are fixed
+                                        properties:
+                                          hide: { type: boolean }
+                                          reorder: { type: boolean }
+                                      platform: { type: string, nullable: true }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/stage3/updateIsEnabled/{id}:
+    put:
+      tags: [Stage 3]
+      summary: Show or hide a field; locked and follows-parent fields refuse (Admin only)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [isEnabled]
+              properties:
+                isEnabled: { type: boolean }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/stage3/updateIsMandatory/{id}:
+    put:
+      tags: [Stage 3]
+      summary: Make a field mandatory or optional; mandatory-locked and follows-parent fields refuse (Admin only)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [isMandatory]
+              properties:
+                isMandatory: { type: boolean }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/stage3/updateLabel/{id}:
+    put:
+      tags: [Stage 3]
+      summary: Replace a field's label per language (Admin only)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [label]
+              properties:
+                label:
+                  type: object
+                  additionalProperties: { type: string }
+                  example: { en: Mode of delivery }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/stage3/updateOption/{id}:
+    put:
+      tags: [Stage 3]
+      summary: Relabel one option, or show / hide it where the field allows (Admin only)
+      description: >-
+        The option value never changes; adding and deleting are Phase 2. OPTIONS_NOT_CONFIGURABLE, OPTION_HIDE_NOT_ALLOWED and LAST_OPTION are 400s.
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [value]
+              properties:
+                value: { type: string, example: Misoprostol 600 µg Oral }
+                isEnabled: { type: boolean }
+                label: { type: object, additionalProperties: { type: string } }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/stage3/updateOptionOrder/{id}:
+    put:
+      tags: [Stage 3]
+      summary: Reorder the options where the field allows (Admin only)
+      description: >-
+        OPTION_REORDER_NOT_ALLOWED when the field's option rule has reorder false.
       parameters:
         - { in: path, name: id, required: true, schema: { type: integer } }
       requestBody:
