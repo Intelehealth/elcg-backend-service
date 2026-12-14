@@ -109,8 +109,8 @@ and new values.
   config carries `viabilityThresholdWeeks`, `codingStandard`, `classificationStandard` as
   null).
 - Section show / hide and labels: the matrix has no section rows.
-- Matrix sections 4–6 (early postpartum woman and newborn, end of stage 3 & 4): the config
-  has them under `screens.stage4`.
+- Matrix sections 4 and 5 (early postpartum woman and newborn) are the `stage4` module;
+  section 6 (end of stage 3 & 4) is not in the config and is planned for later.
 
 ## Files
 

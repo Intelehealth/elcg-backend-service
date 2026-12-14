@@ -3,11 +3,15 @@ import { HttpError } from '@/middleware/error-handler';
 import { canonicalJson } from '@/utils/canonical-json';
 import { LabelSchema, type Label } from '@/utils/label';
 
-/** One choice of a field's option list, as the config publishes it. */
+/**
+ * One choice of a field's option list, as the config publishes it. `isAlert` (Stage 4)
+ * marks the answer that raises an alert; it is not configurable and is kept on every change.
+ */
 export interface FieldOption {
   value: string;
   label: Label;
   isEnabled: boolean;
+  isAlert?: boolean;
 }
 
 /** One option to change: show / hide it or relabel it. */
@@ -40,7 +44,7 @@ export function changeOption(
     throw new HttpError(404, 'OPTION_NOT_FOUND', `"${fieldName}" has no option "${change.value}"`);
   }
   const after: FieldOption = {
-    value: before.value,
+    ...before,
     label: change.label ?? before.label,
     isEnabled: change.isEnabled ?? before.isEnabled,
   };

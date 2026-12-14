@@ -6,8 +6,8 @@ the endpoint the mobile app already calls (`/api/config/getPublishedConfig`).
 
 | Endpoint | Auth | Returns |
 |---|---|---|
-| `GET /api/config/getApplicationConfig` | public | Every `dic_config` key with its current value, published or not |
-| `GET /api/config/getPublishedConfig` | public | The last published bundle: every key plus `version`, `publishedAt`, `publishedBy` |
+| `GET /api/config/getApplicationConfig` | public | `schemaVersion`, `profile`, then every `dic_config` key with its current value, published or not |
+| `GET /api/config/getPublishedConfig` | public | The last published bundle: `schemaVersion`, `version`, `profile`, every key, `publishedAt`, `publishedBy` |
 | `POST /api/config/publish` | Admin | `{ success: true }`; publishes all pending changes as the next version |
 
 Both reads are public, as in IH: the apps need the bundle (branding included) on splash
@@ -15,7 +15,7 @@ and login, before anyone signs in.
 
 ## How it works
 
-- `dic_config` holds one row per bundle key (`themeConfig`, `features`, `screens.registration`, `screens.visitDetails`, `screens.stage3`, …). The module that owns a
+- `dic_config` holds one row per bundle key (`themeConfig`, `features`, `screens.registration`, `screens.visitDetails`, `screens.stage3`, `screens.stage4`, `locale`, …). The module that owns a
   key rewrites it on every change and sets `published = false`.
 - `publish` refuses with `400 NOTHING_TO_PUBLISH` when every key is already published.
   Otherwise it writes `PUBLIC_DIR/configs/config-<ms>.json`, adds a `dic_publish` row,
@@ -32,6 +32,15 @@ Values are parsed by `dic_config.type`: `array` / `json` as JSON, `number`, `boo
 `PUBLIC_DIR` must be on a persistent volume (`docker-compose.yml` mounts one). Without
 it a recreated container loses the bundle files while `dic_publish` still points at
 them, and `getPublishedConfig` answers `500 PUBLISHED_CONFIG_MISSING`.
+
+## Hardcoded for now
+
+`schemaVersion` (1) and `profile` (`{ id: "default", clientName: "India", countryCode: "IN",
+updatedAt: "2026-11-26T00:00:00Z" }`) are constants in `config.dto.ts`, as the Phase 1
+config has them, and lead every bundle. They have no table or endpoint yet: raise
+`CONFIG_SCHEMA_VERSION` when the bundle's shape changes in a way old apps cannot read, and
+make the profile configurable with country / facility levels (Phase 2). Bundles published
+before this change do not have them.
 
 ## Differences from IH
 

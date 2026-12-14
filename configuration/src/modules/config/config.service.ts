@@ -3,7 +3,12 @@ import path from 'path';
 import { HttpError } from '@/middleware/error-handler';
 import { PUBLIC_DIR, resolveInside } from '@/utils/public-dir';
 import * as configRepository from '@/modules/config/config.repository';
-import { NOTHING_PUBLISHED, NOTHING_TO_PUBLISH } from '@/modules/config/config.dto';
+import {
+  CONFIG_PROFILE,
+  CONFIG_SCHEMA_VERSION,
+  NOTHING_PUBLISHED,
+  NOTHING_TO_PUBLISH,
+} from '@/modules/config/config.dto';
 import type { DicConfig } from '@/modules/config/config.model';
 import type { AuditActor } from '@/modules/audit-trail/audit-trail.repository';
 import type {
@@ -52,9 +57,16 @@ function toBundle(rows: DicConfig[]): ConfigBundle {
   return bundle;
 }
 
-/** Every key with its current value, published or not. */
+/**
+ * `schemaVersion` and `profile` (both hardcoded for now), then every key with its current
+ * value, published or not.
+ */
 export async function getApplicationConfig(): Promise<ConfigBundle> {
-  return toBundle(await configRepository.findAllConfigs());
+  return {
+    schemaVersion: CONFIG_SCHEMA_VERSION,
+    profile: CONFIG_PROFILE,
+    ...toBundle(await configRepository.findAllConfigs()),
+  };
 }
 
 /** The last published bundle, read back from its file. */
@@ -74,7 +86,8 @@ export async function getPublishedConfig(): Promise<PublishedConfig> {
 
 /**
  * Writes every key to a new bundle file as the next version, stamped with when and by
- * whom it was published, then records it. Refuses when every key is already published,
+ * whom it was published, then records it. `schemaVersion` and `profile` (hardcoded for
+ * now) lead, in the Phase 1 config's order. Refuses when every key is already published,
  * as IH does.
  */
 export async function publish(actor: AuditActor): Promise<{ version: number }> {
@@ -86,8 +99,10 @@ export async function publish(actor: AuditActor): Promise<{ version: number }> {
   const version = ((await configRepository.findMaxPublishId()) ?? 0) + 1;
   const publishedAt = new Date();
   const bundle: PublishedConfig = {
-    ...toBundle(rows),
+    schemaVersion: CONFIG_SCHEMA_VERSION,
     version,
+    profile: CONFIG_PROFILE,
+    ...toBundle(rows),
     publishedAt: publishedAt.toISOString(),
     publishedBy: actor.name,
   };

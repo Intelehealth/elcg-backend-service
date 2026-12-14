@@ -24,6 +24,11 @@ All mounted at `/config/*`.
 | PUT    | `/config/languages/:id`   | Bearer + Admin | body: partial `Language` |
 | DELETE | `/config/languages/:id`   | Bearer + Admin | Soft-delete |
 
+Language writes also rebuild the config bundle's `locale` entry (`locale.languages`, see the
+locale module), unpublished, in the same transaction. The locale's default language cannot be
+deactivated, deleted or recoded (`400 DEFAULT_LANGUAGE`): choose another default first. The
+other master data (specializations, dropdown values) is not in the bundle.
+
 ### Dropdown Values
 
 | Method | Path | Auth | Notes |

@@ -6,8 +6,8 @@ info:
     Configuration service — master data, feature flags, theme, dynamic schemas.
     Modules: health, master-data (BE-CFG-MD-01), the config bundle
     (`/api/config/*`), branding (`/api/themeConfig/*`), patient registration
-    (`/api/pr/*`), features (`/api/feature/*`), visit details (`/api/visitDetails/*`) and Stage 3
-    (`/api/stage3/*`), ported from the IH configuration-microservice. Every property
+    (`/api/pr/*`), features (`/api/feature/*`), visit details (`/api/visitDetails/*`), Stage 3
+    (`/api/stage3/*`), Stage 4 (`/api/stage4/*`) and locale (`/api/locale/*`), ported from the IH configuration-microservice. Every property
     name and key is camelCase.
 
     Auth: every non-health endpoint requires a Bearer JWT issued by auth-gateway.
@@ -41,6 +41,10 @@ tags:
     description: Visit (admission) form fields — show / hide, mandatory, labels, limits, hospital default, risk factor options
   - name: Stage 3
     description: Stage 3 (delivery) form fields — show / hide, mandatory, labels, option lists
+  - name: Stage 4
+    description: Stage 4 (early postpartum monitoring) fields — show / hide, mandatory, entry ranges, labels, options
+  - name: Locale
+    description: Deployment locale — languages (from master data), default language, calendar, date / time format, temperature unit
   - name: Patient Registration
     description: Registration fields — show / hide, mandatory, editable, labels, validation, settings (IH PatientRegistrationRoutes)
 
@@ -241,6 +245,80 @@ components:
               fields:
                 type: array
                 items: { $ref: '#/components/schemas/Stage3Field' }
+
+    Stage4Field:
+      type: object
+      description: >-
+        One Stage 4 field as published. validation, settings (alert, multiSelect) and options
+        appear where they apply. Keys repeat across the two sections.
+      required: [key, label, inputType, isEnabled, isMandatory]
+      properties:
+        key: { type: string, example: pulse }
+        label:
+          type: object
+          additionalProperties: { type: string }
+          example: { en: Pulse }
+        inputType: { type: string, example: Integer }
+        isEnabled: { type: boolean }
+        isMandatory: { type: boolean }
+        validation:
+          type: object
+          additionalProperties: true
+          example: { min: 30, max: 250, unit: bpm }
+        alert:
+          type: object
+          additionalProperties: { type: number }
+          example: { below: 60, atOrAbove: 120 }
+        options:
+          type: array
+          items:
+            type: object
+            properties:
+              value: { type: string, example: Y }
+              label: { type: object, additionalProperties: { type: string } }
+              isEnabled: { type: boolean }
+              isAlert: { type: boolean }
+      additionalProperties: true
+
+    Stage4:
+      type: object
+      properties:
+        sections:
+          type: array
+          items:
+            type: object
+            required: [key, label, isEnabled, fields]
+            properties:
+              key: { type: string, example: womanMonitoring }
+              label:
+                type: object
+                additionalProperties: { type: string }
+                example: { en: 'Early postpartum: woman' }
+              isEnabled: { type: boolean }
+              fields:
+                type: array
+                items: { $ref: '#/components/schemas/Stage4Field' }
+
+    Locale:
+      type: object
+      properties:
+        languages:
+          type: array
+          description: Active master-data languages, in display order
+          items:
+            type: object
+            properties:
+              code: { type: string, example: hi }
+              name: { type: string, description: The language's own name, example: हिंदी }
+              enName: { type: string, example: Hindi }
+              isDefault: { type: boolean }
+        calendar: { type: string, nullable: true, description: Phase 2; null }
+        dateFormat: { type: string, nullable: true, example: null }
+        timeFormat: { type: string, nullable: true, example: 12h }
+        temperatureUnit:
+          type: string
+          enum: [degF, degC]
+          description: Every published temperature (Stage 4 ranges, alerts, input types, labels) is in this unit
 
     Feature:
       type: object
@@ -495,6 +573,9 @@ paths:
     put:
       tags: [Languages]
       summary: Update a language (Admin only)
+      description: >-
+        Also rebuilds the config's locale entry (locale.languages), unpublished. The locale's
+        default language cannot be deactivated or recoded (400 DEFAULT_LANGUAGE).
       requestBody:
         required: true
         content:
@@ -510,8 +591,12 @@ paths:
     delete:
       tags: [Languages]
       summary: Soft-delete a language (Admin only)
+      description: >-
+        Also rebuilds the config's locale entry, unpublished. The locale's default language
+        cannot be deleted (400 DEFAULT_LANGUAGE).
       responses:
         '200': { description: Soft-deleted, content: { application/json: { schema: { $ref: '#/components/schemas/Language' } } } }
+        '400': { $ref: '#/components/responses/ValidationError' }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
@@ -602,9 +687,18 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [version, publishedAt, publishedBy]
+                required: [schemaVersion, version, profile, publishedAt, publishedBy]
                 properties:
+                  schemaVersion: { type: integer, example: 1, description: Hardcoded for now }
                   version: { type: integer, example: 3 }
+                  profile:
+                    type: object
+                    description: Hardcoded for now
+                    properties:
+                      id: { type: string, example: default }
+                      clientName: { type: string, example: India }
+                      countryCode: { type: string, example: IN }
+                      updatedAt: { type: string, format: date-time, example: '2026-11-26T00:00:00Z' }
                   publishedAt: { type: string, format: date-time, example: '2026-12-08T10:15:30.000Z' }
                   publishedBy: { type: string, description: Display name of the admin who published, example: Test Admin }
                   features:
@@ -619,6 +713,7 @@ paths:
                       stage4: { isEnabled: true }
                       chat: { isEnabled: false }
                       viewLcg: { isEnabled: true, paperSize: A4 }
+                  locale: { $ref: '#/components/schemas/Locale' }
                   screens:
                     type: object
                     properties:
@@ -630,6 +725,7 @@ paths:
                             type: array
                             items: { $ref: '#/components/schemas/VisitDetailsField' }
                       stage3: { $ref: '#/components/schemas/Stage3' }
+                      stage4: { $ref: '#/components/schemas/Stage4' }
                   themeConfig:
                     type: array
                     items: { $ref: '#/components/schemas/ThemeConfigBundleItem' }
@@ -1399,3 +1495,237 @@ paths:
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/stage4/all:
+    get:
+      tags: [Stage 4]
+      summary: Stage 4 as published, each field with its admin details
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  stage4:
+                    type: object
+                    properties:
+                      sections:
+                        type: array
+                        items:
+                          type: object
+                          properties:
+                            key: { type: string }
+                            label: { type: object, additionalProperties: { type: string } }
+                            isEnabled: { type: boolean }
+                            fields:
+                              type: array
+                              items:
+                                allOf:
+                                  - $ref: '#/components/schemas/Stage4Field'
+                                  - type: object
+                                    properties:
+                                      id: { type: integer }
+                                      name: { type: string, example: Pulse (woman) }
+                                      isLocked: { type: boolean }
+                                      isMandatoryLocked: { type: boolean }
+                                      followsParent: { type: boolean, description: Shown / required by its parent answer; neither can be set }
+                                      guardrail:
+                                        type: object
+                                        nullable: true
+                                        description: Outer limits for the entry range; null when the validation is fixed
+                                        properties:
+                                          min: { type: number }
+                                          max: { type: number }
+                                          unit: { type: string }
+                                          decimals: { type: integer }
+                                      optionRule:
+                                        type: object
+                                        nullable: true
+                                        description: Whether options may be hidden besides relabelled; null when they are fixed
+                                        properties:
+                                          hide: { type: boolean }
+                                      platform: { type: string, nullable: true }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/stage4/updateIsEnabled/{id}:
+    put:
+      tags: [Stage 4]
+      summary: Show or hide a field; locked and follows-parent fields refuse (Admin only)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [isEnabled]
+              properties:
+                isEnabled: { type: boolean }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/stage4/updateIsMandatory/{id}:
+    put:
+      tags: [Stage 4]
+      summary: Make a field mandatory or optional; mandatory-locked and follows-parent fields refuse (Admin only)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [isMandatory]
+              properties:
+                isMandatory: { type: boolean }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/stage4/updateValidation/{id}:
+    put:
+      tags: [Stage 4]
+      summary: Narrow a numeric field's entry range inside its guardrail (Admin only)
+      description: >-
+        unit and decimals stay fixed and may be left out. Temperatures are entered in the deployment's unit (locale.temperatureUnit; °C guardrail 32.0–42.8) and stored in °F. VALIDATION_NOT_CONFIGURABLE for fields without a guardrail.
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [validation]
+              properties:
+                validation:
+                  type: object
+                  required: [min, max]
+                  properties:
+                    min: { type: number }
+                    max: { type: number }
+                  example: { min: 40, max: 200 }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/stage4/updateLabel/{id}:
+    put:
+      tags: [Stage 4]
+      summary: Replace a field's label per language (Admin only)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [label]
+              properties:
+                label:
+                  type: object
+                  additionalProperties: { type: string }
+                  example: { en: Pulse }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/stage4/updateOption/{id}:
+    put:
+      tags: [Stage 4]
+      summary: Relabel one option, or show / hide it where the field allows (Admin only)
+      description: >-
+        The option value and isAlert never change. OPTIONS_NOT_CONFIGURABLE, OPTION_HIDE_NOT_ALLOWED and LAST_OPTION are 400s.
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [value]
+              properties:
+                value: { type: string, example: Y }
+                isEnabled: { type: boolean }
+                label: { type: object, additionalProperties: { type: string } }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/locale/all:
+    get:
+      tags: [Locale]
+      summary: The locale, as published
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  locale: { $ref: '#/components/schemas/Locale' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
+  /api/locale/updateTemperatureUnit:
+    put:
+      tags: [Locale]
+      summary: Switch the deployment's temperature unit (Admin only)
+      description: >-
+        Stored temperatures stay in °F. The locale and Stage 4 bundle entries are rebuilt in
+        the new unit and marked unpublished.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [temperatureUnit]
+              properties:
+                temperatureUnit: { type: string, enum: [degF, degC] }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+
+  /api/locale/updateDefaultLanguage:
+    put:
+      tags: [Locale]
+      summary: Make an active master-data language the default (Admin only)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string, example: ne }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }

@@ -11,6 +11,8 @@ Master data + feature flags + theme + dynamic form schemas.
 - `features`: app features switched on or off (`/api/feature/*`)
 - `visit-details`: the visit (admission) form fields, options and limits (`/api/visitDetails/*`)
 - `stage3`: the Stage 3 (delivery) form sections, fields and option lists (`/api/stage3/*`)
+- `stage4`: the Stage 4 (early postpartum monitoring) fields, entry ranges and options (`/api/stage4/*`)
+- `locale`: the deployment's languages (from master data), default language, calendar, date / time format and temperature unit (`/api/locale/*`)
 
 API docs at `/docs`. Uploaded images and published bundles live in `PUBLIC_DIR`
 (default `dist/public`; run `npm run copy:assets` once in dev for the default images).
@@ -24,7 +26,7 @@ npm run migrate           # run pending migrations
 npm run migrate:status    # which migrations have run
 npm run migrate:undo      # undo the last migration
 npm run migrate:undo:all  # undo every migration (drops all tables)
-npm run seed              # default branding, registration, visit details, Stage 3 and features, with their bundle entries; safe to repeat
+npm run seed              # default branding, registration, visit details, Stage 3, Stage 4, locale and features, with their bundle entries; safe to repeat
 npm run seed:undo         # undo the last seeder
 npm run seed:undo:all     # remove all seeded data
 ```

@@ -3,6 +3,8 @@ import { MstSpecialization } from '@/db/models/mst-specialization.model';
 import { MstLanguage } from '@/db/models/mst-language.model';
 import { MstDropdownValue } from '@/db/models/mst-dropdown-value.model';
 import { HttpError } from '@/middleware/error-handler';
+import { sequelize } from '@/db/sequelize';
+import * as localeService from '@/modules/locale/locale.service';
 import type {
   CreateSpecialization, UpdateSpecialization,
   CreateLanguage, UpdateLanguage,
@@ -88,9 +90,17 @@ export const languages = {
     return row;
   },
 
+  /** Every write also rebuilds the config's `locale` entry (`locale.languages`). */
   async create(body: CreateLanguage) {
     try {
-      return await MstLanguage.create({ ...body, nativeName: body.nativeName ?? null });
+      return await sequelize.transaction(async (transaction) => {
+        const row = await MstLanguage.create(
+          { ...body, nativeName: body.nativeName ?? null },
+          { transaction },
+        );
+        await localeService.rebuildBundle(transaction);
+        return row;
+      });
     } catch (err) {
       throw toConflict(err, 'LANGUAGE');
     }
@@ -98,8 +108,13 @@ export const languages = {
 
   async update(id: string, body: UpdateLanguage) {
     const row = await languages.get(id);
+    await assertKeepsDefaultLanguage(row, body);
     try {
-      return await row.update(body);
+      return await sequelize.transaction(async (transaction) => {
+        await row.update(body, { transaction });
+        await localeService.rebuildBundle(transaction);
+        return row;
+      });
     } catch (err) {
       throw toConflict(err, 'LANGUAGE');
     }
@@ -108,10 +123,31 @@ export const languages = {
   async remove(id: string) {
     const row = await languages.get(id);
     if (!row.isActive) return row;
-    await row.update({ isActive: false });
+    await assertKeepsDefaultLanguage(row, { isActive: false });
+    await sequelize.transaction(async (transaction) => {
+      await row.update({ isActive: false }, { transaction });
+      await localeService.rebuildBundle(transaction);
+    });
     return row;
   },
 };
+
+/**
+ * The locale's default language (`/api/locale/updateDefaultLanguage`) must stay active and
+ * keep its code: choose another default first.
+ */
+async function assertKeepsDefaultLanguage(row: MstLanguage, body: UpdateLanguage): Promise<void> {
+  if (row.code !== (await localeService.findDefaultLanguage())) return;
+  const deactivates = body.isActive === false;
+  const recodes = body.code !== undefined && body.code !== row.code;
+  if (deactivates || recodes) {
+    throw new HttpError(
+      400,
+      'DEFAULT_LANGUAGE',
+      `"${row.code}" is the default language: choose another default first`,
+    );
+  }
+}
 
 // ── Dropdown values ───────────────────────────────────────────────────────
 export const dropdownValues = {

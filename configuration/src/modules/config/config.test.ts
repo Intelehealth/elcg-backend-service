@@ -29,6 +29,13 @@ describe('GET /api/config/getApplicationConfig', () => {
     const res = await request(app).get('/api/config/getApplicationConfig');
     expect(res.status).toBe(200);
     expect(res.body).toEqual({
+      schemaVersion: 1,
+      profile: {
+        id: 'default',
+        clientName: 'India',
+        countryCode: 'IN',
+        updatedAt: '2026-11-26T00:00:00Z',
+      },
       themeConfig: [{ key: 'logo', value: 'a.png' }],
       chat: true,
       welcome: 'Hi',
@@ -86,13 +93,25 @@ describe('POST /api/config/publish', () => {
     const published = await request(app).get('/api/config/getPublishedConfig');
     expect(published.status).toBe(200);
     expect(published.body).toEqual({
+      schemaVersion: 1,
+      version: 1,
+      profile: {
+        id: 'default',
+        clientName: 'India',
+        countryCode: 'IN',
+        updatedAt: '2026-11-26T00:00:00Z',
+      },
       themeConfig: [{ key: 'logo', value: 'a.png' }],
       chat: true,
       welcome: 'Hi',
-      version: 1,
       publishedAt: expect.any(String),
       publishedBy: 'Test Admin',
     });
+    expect(Object.keys(published.body).slice(0, 3)).toEqual([
+      'schemaVersion',
+      'version',
+      'profile',
+    ]);
     expect(new Date(published.body.publishedAt).toISOString()).toBe(published.body.publishedAt);
     expect(published.body).not.toHaveProperty('publishedById');
 
