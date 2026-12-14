@@ -13,7 +13,14 @@ export interface AccessTokenClaims extends JwtPayload {
   jti: string;
   typ: 'access';
   username: string;
+  /** The user's first OpenMRS role; kept for services that read a single role (portal). */
   role: string;
+  /**
+   * Every OpenMRS role the user holds, so a service can require a role the user has
+   * without it being the first one (configuration's admin check). Absent from tokens
+   * issued before this claim existed.
+   */
+  roles?: string[];
 }
 
 export interface RefreshTokenClaims extends JwtPayload {
@@ -83,9 +90,10 @@ export function signAccessToken(user: {
   uuid: string;
   username: string;
   role: string;
+  roles: string[];
 }): IssuedToken {
   return sign(
-    { typ: 'access', username: user.username, role: user.role },
+    { typ: 'access', username: user.username, role: user.role, roles: user.roles },
     user.uuid,
     uuidv4(),
     env.JWT_ACCESS_TTL_SECONDS,

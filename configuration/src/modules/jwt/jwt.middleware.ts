@@ -10,23 +10,48 @@ import { logger } from '@/utils/logger';
  * JWT validation middleware. Portal does NOT issue tokens — only validates
  * tokens signed by auth-gateway, using the same RS256 public key.
  *
- * Claim shape (mirrors auth-gateway/jwt.service.ts):
- *   { jti, exp, iat, iss, aud, data: { sessionId, userId, name } }
+ * Claims of an access token minted by auth-gateway (`signAccessToken`), kept in sync with
+ * its `AccessTokenClaims` by hand as portal does: `sub` is the OpenMRS user uuid, `role`
+ * the user's first OpenMRS role, `roles` all of them.
  */
 export interface JwtClaims {
+  sub: string;
   jti: string;
   exp: number;
   iat: number;
   iss: string;
   aud: string;
-  data: { sessionId: string; userId: string; name: string; roles?: string[] };
+  typ: 'access';
+  username: string;
+  role: string;
+  /** Every OpenMRS role; absent from tokens issued before auth-gateway added it. */
+  roles?: string[];
+}
+
+/** The signed-in user, as the routes use it. */
+export interface RequestUser {
+  userId: string;
+  name: string;
+  roles: string[];
+  jti: string;
+  exp: number;
 }
 
 declare module 'express-serve-static-core' {
   interface Request {
-    user?: JwtClaims['data'] & { jti: string; exp: number; roles: string[] };
+    user?: RequestUser;
     accessToken?: string;
   }
+}
+
+function toRequestUser(claims: JwtClaims): RequestUser {
+  return {
+    userId: claims.sub,
+    name: claims.username,
+    roles: Array.isArray(claims.roles) ? claims.roles : claims.role ? [claims.role] : [],
+    jti: claims.jti,
+    exp: claims.exp,
+  };
 }
 
 let publicKey: string | null = null;
@@ -41,18 +66,33 @@ function loadPublicKey(): string {
 
 const ALG: Algorithm = env.JWT_ALGORITHM;
 
+/**
+ * Verifies an auth-gateway access token: RS256 signature, issuer, audience, expiry, and
+ * that it is an access token (`typ: 'access'`, with a subject and username). A refresh or
+ * password-reset token, or any other shape, is refused rather than half-read.
+ */
 export function verifyAccessToken(token: string): JwtClaims | null {
+  let decoded: JwtPayload | string;
   try {
-    const pub = loadPublicKey();
-    return jwt.verify(token, pub, {
+    decoded = jwt.verify(token, loadPublicKey(), {
       algorithms: [ALG],
       issuer: env.JWT_ISSUER,
       audience: env.JWT_AUDIENCE,
-    }) as JwtPayload & JwtClaims;
+    });
   } catch (err) {
     logger.debug({ err: (err as Error).message }, 'JWT verify failed');
     return null;
   }
+  if (
+    typeof decoded === 'string' ||
+    decoded.typ !== 'access' ||
+    typeof decoded.sub !== 'string' ||
+    typeof decoded.username !== 'string'
+  ) {
+    logger.debug({ typ: typeof decoded === 'string' ? null : decoded.typ }, 'Not an access token');
+    return null;
+  }
+  return decoded as JwtClaims;
 }
 
 /**
@@ -75,12 +115,7 @@ export function requireAuth(req: Request, _res: Response, next: NextFunction): v
   if (!claims) {
     return next(new HttpError(401, 'AUTH_INVALID_TOKEN', 'Token is invalid or expired'));
   }
-  req.user = {
-    ...claims.data,
-    roles: claims.data.roles ?? [],
-    jti: claims.jti,
-    exp: claims.exp,
-  };
+  req.user = toRequestUser(claims);
   req.accessToken = token;
   next();
 }
@@ -92,12 +127,7 @@ export function attachUserIfPresent(req: Request, _res: Response, next: NextFunc
     const token = header.slice('Bearer '.length).trim();
     const claims = verifyAccessToken(token);
     if (claims) {
-      req.user = {
-        ...claims.data,
-        roles: claims.data.roles ?? [],
-        jti: claims.jti,
-        exp: claims.exp,
-      };
+      req.user = toRequestUser(claims);
       req.accessToken = token;
     }
   }

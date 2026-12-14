@@ -12,15 +12,16 @@ import { sequelize } from '@/db/sequelize';
 const privateKey = fs.readFileSync(path.resolve(process.cwd(), 'keys', 'jwt-private.pem'), 'utf8');
 const app = createApp();
 
-function tokenFor(roles: string[]): string {
+/** An access token in auth-gateway's format (`typ`, `username`, `role`, subject). */
+function tokenFor(role: string): string {
   return jwt.sign(
-    { data: { sessionId: 'sess', userId: 'user-1', name: 'Test', roles } },
+    { typ: 'access', username: 'test', role },
     privateKey,
-    { algorithm: 'RS256', expiresIn: '15m', issuer: 'elcg-auth-gateway', audience: 'elcg-clients', jwtid: 'jti' },
+    { algorithm: 'RS256', expiresIn: '15m', issuer: 'elcg-auth-gateway', audience: 'elcg-clients', subject: 'user-1', jwtid: 'jti' },
   );
 }
-const nurse = () => `Bearer ${tokenFor(['Nurse'])}`;
-const admin = () => `Bearer ${tokenFor(['Admin'])}`;
+const nurse = () => `Bearer ${tokenFor('Nurse')}`;
+const admin = () => `Bearer ${tokenFor('Admin')}`;
 
 beforeAll(async () => {
   // sync the in-memory sqlite schema from model definitions

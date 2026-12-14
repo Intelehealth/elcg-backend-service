@@ -105,7 +105,7 @@ describe('POST /api/config/publish', () => {
       chat: true,
       welcome: 'Hi',
       publishedAt: expect.any(String),
-      publishedBy: 'Test Admin',
+      publishedBy: 'testadmin',
     });
     expect(Object.keys(published.body).slice(0, 3)).toEqual([
       'schemaVersion',
