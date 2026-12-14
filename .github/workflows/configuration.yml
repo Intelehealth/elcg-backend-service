@@ -1,0 +1,221 @@
+# Configuration Deploy
+#
+# Tests, builds and deploys the configuration service to the revamp host.
+#
+# Triggers:
+#   - push to dev-master that touches configuration/** (or this file)
+#   - manual run (Actions → Configuration Deploy → Run workflow)
+#
+# Steps:
+#   1. Typecheck, lint and test (SQLite in memory; no database needed).
+#   2. Build two images: the app (runtime) and the migrator (migrations + seeders).
+#   3. On the host: run the migrator once, then replace the app container and wait for
+#      /health. If the migrator fails, the running container is left untouched.
+#
+# Required secrets (shared with the other deploy workflows):
+#   REVAMP_HOST — SSH hostname/IP of the server
+#   SSH_USER    — SSH username
+#   SSH_KEY     — SSH private key
+#
+# One-time host setup, in DEPLOY_DIR (/home/ubuntu/deploy/configuration):
+#   .env               — from configuration/.env.example: DB_HOST, DB_NAME, DB_USER,
+#                        DB_PASSWORD, CORS_ORIGIN, … (PORT is forced to 4004 below)
+#   keys/jwt-public.pem — auth-gateway's JWT PUBLIC key only (never the private key);
+#                        JWT_PUBLIC_KEY_PATH=keys/jwt-public.pem
+#   The database named in DB_NAME must exist; the migrator creates the tables.
+#
+# Published config bundles and uploaded logos live in the named Docker volume
+# `configuration-public`, so they survive redeploys.
+#
+# After the first deploy an admin must call POST /api/config/publish once; until then
+# GET /api/config/getPublishedConfig answers 400 NOTHING_PUBLISHED.
+
+name: Configuration Deploy
+
+on:
+  workflow_dispatch: {}
+  push:
+    branches: [dev-master]
+    paths:
+      - 'configuration/**'
+      - '.github/workflows/configuration.yml'
+
+# Serialize runs: two pushes (or push + manual dispatch) must not deploy concurrently.
+# New runs queue instead of cancelling an in-flight deploy (a cancelled migrator could
+# leave the database half-migrated).
+concurrency:
+  group: configuration-deploy
+  cancel-in-progress: false
+
+env:
+  DOCKER_IMAGE_NAME: configuration
+  APP_PORT: 4004
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      REMOTE_PORT: 22
+      DEPLOY_DIR: /home/ubuntu/deploy/configuration
+      ENV_FILE_PATH: /home/ubuntu/deploy/configuration/.env
+      KEYS_FOLDER_PATH: /home/ubuntu/deploy/configuration/keys
+      PUBLIC_VOLUME: configuration-public
+      REMOTE_HOST: ${{ secrets.REVAMP_HOST }}
+      REMOTE_USER: ${{ secrets.SSH_USER }}
+      SSH_PRIVATE_KEY: ${{ secrets.SSH_KEY }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+          cache-dependency-path: configuration/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+        working-directory: configuration
+
+      - name: Typecheck, lint and test
+        working-directory: configuration
+        run: |
+          npx tsc -p tsconfig.eslint.json --noEmit --rootDir .
+          npm run -s lint
+          npx jest --silent
+
+      - name: Build Docker images
+        run: |
+          docker build -t $DOCKER_IMAGE_NAME:${{ github.sha }} ./configuration
+          docker build --target migrator -t $DOCKER_IMAGE_NAME-migrator:${{ github.sha }} ./configuration
+          docker save $DOCKER_IMAGE_NAME:${{ github.sha }} $DOCKER_IMAGE_NAME-migrator:${{ github.sha }} > app-image.tar
+
+      - name: Validate deployment secrets
+        run: |
+          if [ -z "${REMOTE_HOST:-}" ]; then
+            echo "::error::Missing deployment host secret. Configure REVAMP_HOST."
+            exit 1
+          fi
+          if [ -z "${REMOTE_USER:-}" ]; then
+            echo "::error::Missing deployment SSH username secret. Configure SSH_USER."
+            exit 1
+          fi
+          if [ -z "${SSH_PRIVATE_KEY:-}" ]; then
+            echo "::error::Missing deployment SSH private key secret. Configure SSH_KEY."
+            exit 1
+          fi
+
+      - name: Set up SSH
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s' "$SSH_PRIVATE_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -p $REMOTE_PORT -H "$REMOTE_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+          chmod 600 ~/.ssh/known_hosts
+
+      - name: Deploy
+        run: |
+          scp -i ~/.ssh/deploy_key \
+              -o StrictHostKeyChecking=yes \
+              -P $REMOTE_PORT \
+              app-image.tar \
+              $REMOTE_USER@$REMOTE_HOST:$DEPLOY_DIR/app-image.tar
+
+          ssh -i ~/.ssh/deploy_key \
+              -o StrictHostKeyChecking=yes \
+              -p $REMOTE_PORT \
+              $REMOTE_USER@$REMOTE_HOST \
+              "IMAGE='$DOCKER_IMAGE_NAME' TAG='${{ github.sha }}' PORT='$APP_PORT' \
+               DEPLOY_DIR='$DEPLOY_DIR' ENV_FILE_PATH='$ENV_FILE_PATH' \
+               KEYS_FOLDER_PATH='$KEYS_FOLDER_PATH' PUBLIC_VOLUME='$PUBLIC_VOLUME' bash -s" <<'EOF'
+          set -euo pipefail
+
+          if [ ! -f "$ENV_FILE_PATH" ]; then
+            echo "Error: .env file not found at $ENV_FILE_PATH"; exit 1
+          fi
+          if [ ! -f "$KEYS_FOLDER_PATH/jwt-public.pem" ]; then
+            echo "Error: JWT public key not found at $KEYS_FOLDER_PATH/jwt-public.pem"; exit 1
+          fi
+
+          docker load -i "$DEPLOY_DIR/app-image.tar"
+          rm -f "$DEPLOY_DIR/app-image.tar"
+
+          # Migrations and seeders first. On failure set -e stops here and the running
+          # container keeps serving the previous version.
+          echo "Running migrations and seeders..."
+          docker run --rm --env-file "$ENV_FILE_PATH" "$IMAGE-migrator:$TAG"
+
+          docker ps -aq --filter "name=^/${IMAGE}$" | xargs -r docker rm -f
+
+          port_busy() { ss -ltn "( sport = :$PORT )" | grep -q ":$PORT"; }
+          for i in $(seq 1 10); do
+            port_busy || break
+            sleep 1
+          done
+          if port_busy; then
+            echo "Port $PORT is still in use. Holder:"
+            sudo -n ss -ltnp "( sport = :$PORT )" || true
+            sudo -n fuser -k "$PORT/tcp" || true
+            sleep 2
+            if port_busy; then
+              echo "Error: port $PORT could not be freed"; exit 1
+            fi
+          fi
+
+          # PORT is forced to the port the image's HEALTHCHECK probes; the code's
+          # default (3004) is the portal's port.
+          docker run -d \
+            --name "$IMAGE" \
+            --restart unless-stopped \
+            -p 0.0.0.0:$PORT:$PORT \
+            --env-file "$ENV_FILE_PATH" \
+            -e PORT="$PORT" \
+            -v "$KEYS_FOLDER_PATH":/app/keys:ro \
+            -v "$PUBLIC_VOLUME":/app/dist/public \
+            --log-opt max-size=10m --log-opt max-file=3 \
+            "$IMAGE:$TAG"
+
+          for name in "$IMAGE" "$IMAGE-migrator"; do
+            docker images "$name" --format '{{.Repository}}:{{.Tag}}' \
+              | grep -v ":${TAG}$" \
+              | xargs -r docker rmi || true
+          done
+          docker image prune -f
+          echo "Configuration deployment completed"
+          EOF
+
+      - name: Verify deployment
+        run: |
+          ssh -i ~/.ssh/deploy_key \
+              -o StrictHostKeyChecking=yes \
+              -p $REMOTE_PORT \
+              $REMOTE_USER@$REMOTE_HOST \
+              "IMAGE='$DOCKER_IMAGE_NAME' bash -s" <<'EOF'
+          set -euo pipefail
+          for i in $(seq 1 18); do
+            sleep 5
+            status=$(docker inspect -f '{{.State.Status}}' "$IMAGE")
+            health=$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$IMAGE")
+            restarts=$(docker inspect -f '{{.RestartCount}}' "$IMAGE")
+            echo "[$((i*5))s] status=$status health=$health restarts=$restarts"
+            if [ "$status" != "running" ] || [ "$restarts" -gt 0 ] || [ "$health" = "unhealthy" ]; then
+              break
+            fi
+            if [ "$health" = "healthy" ]; then
+              echo "Configuration deployment successful! Ports: $(docker port "$IMAGE" | tr '\n' ' ')"
+              exit 0
+            fi
+          done
+
+          echo "Deployment FAILED — last 100 log lines:"
+          docker logs --tail 100 "$IMAGE"
+          echo "Last healthcheck results:"
+          docker inspect -f '{{range .State.Health.Log}}{{.Output}}{{end}}' "$IMAGE" | tail -20
+          exit 1
+          EOF
+
+      - name: Clean up SSH key
+        if: always()
+        run: rm -f ~/.ssh/deploy_key
