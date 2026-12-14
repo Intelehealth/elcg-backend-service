@@ -33,6 +33,27 @@ npm run seed:undo:all     # remove all seeded data
 
 Run seeders after their migrations. Each seeder runs once (tracked in `SequelizeData`).
 
+## Deploy
+
+`.github/workflows/configuration.yml` deploys to the revamp host on every push to
+`dev-master` that touches `configuration/**`, or when run by hand from the Actions tab. It
+typechecks, lints and tests, builds the app image and the `migrator` image (Dockerfile
+stage: `db:migrate` then `db:seed:all`), runs the migrator on the host, then replaces the
+container and waits for `/health`. If the migrator fails, the running container is left as
+it is.
+
+One-time host setup in `/home/ubuntu/deploy/configuration`:
+
+- `.env` from `.env.example`, with the production database settings and `CORS_ORIGIN`.
+  `PORT` is forced to `4004` by the workflow.
+- `keys/jwt-public.pem`: auth-gateway's JWT **public** key only.
+- The database named in `DB_NAME` must exist; the migrator creates the tables.
+
+Published bundles and uploaded logos live in the Docker volume `configuration-public`
+(mounted at `/app/dist/public`). After the first deploy, an admin publishes once
+(`POST /api/config/publish`); until then `getPublishedConfig` answers
+`400 NOTHING_PUBLISHED`.
+
 ## Naming
 
 **camelCase everywhere** the API or the apps see a name: paths (`/api/themeConfig`),
@@ -41,4 +62,4 @@ request bodies, responses, the published bundle (`themeConfig`, `screens.registr
 IH keep IH's structure and behaviour, with IH's snake_case names converted. Only database
 tables and columns stay snake_case, through Sequelize's `underscored: true`.
 
-Port: `3004`. Modules planned: master data CRUD, feature flags engine (Nepal gating for IHRDMP-627 Stage-3), theme, patient-registration schema, visit-section schema, vitals, LCG/partograph config, WebRTC settings.
+Port: `3004` by default locally; `4004` in Docker and on the server. Modules planned: master data CRUD, feature flags engine (Nepal gating for IHRDMP-627 Stage-3), theme, patient-registration schema, visit-section schema, vitals, LCG/partograph config, WebRTC settings.
