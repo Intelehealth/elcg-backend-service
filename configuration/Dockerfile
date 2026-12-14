@@ -25,6 +25,9 @@ COPY package*.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=builder /app/dist ./dist
 EXPOSE 4004
+# Production serves HTTPS itself (see src/index.ts), every other NODE_ENV plain HTTP: probe
+# whichever this container runs as. --no-check-certificate: the probe hits localhost, not
+# the certificate's domain.
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD wget -q -O - http://localhost:4004/health || exit 1
+  CMD sh -c 'if [ "$NODE_ENV" = "production" ]; then wget -q -O - --no-check-certificate https://localhost:4004/health; else wget -q -O - http://localhost:4004/health; fi' || exit 1
 CMD ["node", "dist/index.js"]
