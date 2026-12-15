@@ -16,6 +16,7 @@ it unpublished. Apps see it after `POST /api/config/publish`, in
 | `GET /api/visitDetails/all` | Bearer | | `{ visitDetails: { fields: [...] } }`, each field with `id`, `name`, `section`, `isLocked`, `platform`, timestamps |
 | `PUT /api/visitDetails/updateIsEnabled/:id` | Admin | `{ isEnabled }` | `{ success: true }` |
 | `PUT /api/visitDetails/updateIsMandatory/:id` | Admin | `{ isMandatory }` | `{ success: true }` |
+| `PUT /api/visitDetails/updateIsEditable/:id` | Admin | `{ isEditable }` | `{ success: true }` |
 | `PUT /api/visitDetails/updateValidation/:id` | Admin | `{ validation }` | `{ success: true }` |
 | `PUT /api/visitDetails/updateSettings/:id` | Admin | `{ settings }` | `{ success: true }` |
 | `PUT /api/visitDetails/updateLabel/:id` | Admin | `{ label: { en, hi, … } }` | `{ success: true }` |
@@ -27,7 +28,7 @@ A write that changes nothing succeeds without a bundle change or audit entry.
 ## Published shape
 
 `{ "fields": [ … ] }`: a flat list, as in the config. A field has `key`, `label`,
-`inputType`, `isEnabled`, `isMandatory`, then where they apply `validation`, its settings
+`inputType`, `isEnabled`, `isMandatory`, `isEditable`, then where they apply `validation`, its settings
 (`multiSelect`, `source`, `defaultValue`, `derivation`) and `options`.
 
 ## Fields
@@ -63,6 +64,13 @@ Seeded from `src/db/seed-data/visit-details.cjs`, in this order, with the config
 locked with the membranes date and time it belongs to, the second can be changed like
 `riskFactorsOther`.
 
+## Editable
+
+`isEditable` says whether a saved answer can be changed later. It is not in the Phase 1 JSON;
+it is published after `isMandatory`, as patient registration publishes it (the apps read a
+missing `isEditable` as editable). Every field starts editable, and `updateIsEditable` changes
+any field, locked ones included: a lock keeps a field shown, not changeable.
+
 ## Validation and settings
 
 | Field | Body | Guardrail |
@@ -92,7 +100,8 @@ language in master data, otherwise `400 LABEL_LANGUAGE_NOT_SUPPORTED`.
 
 ## Audit
 
-`VISIT DETAILS FIELD STATUS UPDATED`, `… MANDATORY STATUS UPDATED`, `… VALIDATION UPDATED`,
+`VISIT DETAILS FIELD STATUS UPDATED`, `… MANDATORY STATUS UPDATED`, `… EDITABLE STATUS UPDATED`,
+`… VALIDATION UPDATED`,
 `… SETTINGS UPDATED`, `… LABEL UPDATED`, `VISIT DETAILS OPTION UPDATED`,
 `VISIT DETAILS OPTION ORDER UPDATED`. Validation, settings, label and option changes record
 old and new values.
@@ -111,5 +120,6 @@ none of them; add them when the config does.
 - `visit-details.controller.ts` / `visit-details.routes.ts`: HTTP layer
 - `visit-details.model.ts`: `mst_visit_details`
 - `src/db/migrations/20261211000002-create-mst-visit-details.cjs`
+- `src/db/migrations/20261215000001-add-is-editable-to-visit-details-stage3-stage4.cjs`: `is_editable`
 - `src/db/seed-data/visit-details.cjs` and its two seeders (fields, bundle entry)
 - `src/utils/field-options.ts` (shared with `stage3`): option change and reorder

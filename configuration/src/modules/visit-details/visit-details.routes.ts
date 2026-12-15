@@ -28,6 +28,13 @@ router.put(
   asyncHandler(visitDetailsController.updateIsMandatory),
 );
 
+/* PUT /api/visitDetails/updateIsEditable/:id — { isEditable } */
+router.put(
+  '/updateIsEditable/:id',
+  adminOnly,
+  asyncHandler(visitDetailsController.updateIsEditable),
+);
+
 /* PUT /api/visitDetails/updateValidation/:id — { validation } */
 router.put(
   '/updateValidation/:id',

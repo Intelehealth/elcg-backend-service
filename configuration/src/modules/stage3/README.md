@@ -15,6 +15,7 @@ unpublished. Apps see it after `POST /api/config/publish`, in
 | `GET /api/stage3/all` | Bearer | | `{ stage3: { sections: [...] } }`, each field with `id`, `name`, `isLocked`, `isMandatoryLocked`, `followsParent`, `optionRule`, `platform`, timestamps |
 | `PUT /api/stage3/updateIsEnabled/:id` | Admin | `{ isEnabled }` | `{ success: true }` |
 | `PUT /api/stage3/updateIsMandatory/:id` | Admin | `{ isMandatory }` | `{ success: true }` |
+| `PUT /api/stage3/updateIsEditable/:id` | Admin | `{ isEditable }` | `{ success: true }` |
 | `PUT /api/stage3/updateLabel/:id` | Admin | `{ label: { en, hi, … } }` | `{ success: true }` |
 | `PUT /api/stage3/updateOption/:id` | Admin | `{ value, isEnabled?, label? }` | `{ success: true }` |
 | `PUT /api/stage3/updateOptionOrder/:id` | Admin | `{ values: [...] }` | `{ success: true }` |
@@ -26,7 +27,7 @@ is configurable in Phase 1 (see below).
 ## Published shape
 
 `{ "sections": [ { key, label, isEnabled, [repeat], fields: [...] } ] }`. A field has `key`,
-`label`, `inputType`, `isEnabled`, `isMandatory`, then where they apply `validation`, its
+`label`, `inputType`, `isEnabled`, `isMandatory`, `isEditable`, then where they apply `validation`, its
 settings (`multiSelect`, `appliesTo`, `defaultValue`, `viabilityThresholdWeeks`,
 `codingStandard`, `classificationStandard`) and `options`. The values are the config's, apart
 from `placentaDeliveryTime`, which is seeded optional: when the placenta is retained there is
@@ -41,6 +42,12 @@ From the matrix: "Locked ON" is `isLocked` (cannot be hidden, `400 FIELD_LOCKED`
 mandatory" is `isMandatoryLocked` (`400 FIELD_LOCKED`), "Follows parent" is `followsParent`:
 the field is shown and required only when its parent answer asks for it, so neither can be set
 on its own (`400 FIELD_FOLLOWS_PARENT`). Every field's label can change.
+
+`isEditable` says whether a saved answer can be changed later. It is not in the Phase 1 JSON;
+it is published after `isMandatory`, as patient registration publishes it (the apps read a
+missing `isEditable` as editable). Every field starts editable. `updateIsEditable` is not
+limited by `isLocked` or `isMandatoryLocked`; follows-parent fields refuse it
+(`400 FIELD_FOLLOWS_PARENT`), as they go with their parent answer.
 
 ## Fields
 
@@ -95,7 +102,7 @@ language in master data, otherwise `400 LABEL_LANGUAGE_NOT_SUPPORTED`.
 
 ## Audit
 
-`STAGE 3 FIELD STATUS UPDATED`, `… MANDATORY STATUS UPDATED`, `… LABEL UPDATED`,
+`STAGE 3 FIELD STATUS UPDATED`, `… MANDATORY STATUS UPDATED`, `… EDITABLE STATUS UPDATED`, `… LABEL UPDATED`,
 `STAGE 3 OPTION UPDATED`, `STAGE 3 OPTION ORDER UPDATED`. Label and option changes record old
 and new values.
 
@@ -120,5 +127,6 @@ and new values.
 - `stage3.controller.ts` / `stage3.routes.ts`: HTTP layer
 - `stage3.model.ts`: `mst_stage3_section`, `mst_stage3`
 - `src/db/migrations/20261214000001-create-mst-stage3.cjs`
+- `src/db/migrations/20261215000001-add-is-editable-to-visit-details-stage3-stage4.cjs`: `is_editable`
 - `src/db/seed-data/stage3.cjs` and its two seeders (sections and fields, bundle entry)
 - `src/utils/field-options.ts` (shared with `visit-details`): option change and reorder

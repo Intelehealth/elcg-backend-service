@@ -52,8 +52,8 @@ Stage3Section.init(
  *
  * Locks, from the configurability matrix: `isLocked` fields cannot be hidden,
  * `isMandatoryLocked` fields cannot change mandatory, and `followsParent` fields are shown
- * and required only when their parent answer asks for it, so neither can be set on its
- * own. `validation`, `settings` (`multiSelect`, `appliesTo`, `defaultValue`, …) and
+ * and required only when their parent answer asks for it, so neither (nor `isEditable`)
+ * can be set on its own. `isEditable` says whether a saved answer can be changed later. `validation`, `settings` (`multiSelect`, `appliesTo`, `defaultValue`, …) and
  * `options` are published as the config shows them.
  */
 export class Stage3Field extends Model<
@@ -66,6 +66,7 @@ export class Stage3Field extends Model<
   declare section: string;
   declare inputType: string;
   declare isMandatory: boolean;
+  declare isEditable: boolean;
   declare isEnabled: boolean;
   declare isLocked: boolean;
   declare isMandatoryLocked: boolean;
@@ -88,6 +89,7 @@ Stage3Field.init(
     section: { type: DataTypes.STRING(50), allowNull: false },
     inputType: { type: DataTypes.STRING(50), allowNull: false },
     isMandatory: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    isEditable: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
     isEnabled: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
     isLocked: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
     isMandatoryLocked: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },

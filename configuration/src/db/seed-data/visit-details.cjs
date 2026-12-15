@@ -6,6 +6,10 @@
  * options unchanged. `name` (the English name admins see), `section` (the configurability
  * matrix's grouping, for the admin screen only) and `isLocked` (the matrix's 'Locked ON')
  * are not published.
+ *
+ * `isEditable` (whether a saved answer can be changed later) is not in the Phase 1 JSON; it
+ * is published after `isMandatory`, as patient registration publishes it, and every field
+ * starts editable.
  */
 const RISK_FACTORS = [
   'None',
@@ -280,7 +284,14 @@ const VISIT_DETAILS_DEFAULTS = [
     isMandatory: false,
     isLocked: false,
   },
-].map((field) => ({ validation: null, settings: null, options: null, ...field, platform: 'Mobile' }));
+].map((field) => ({
+  validation: null,
+  settings: null,
+  options: null,
+  isEditable: true,
+  ...field,
+  platform: 'Mobile',
+}));
 
 /** One field as published, built the way the service builds it. */
 function toField(f) {
@@ -290,6 +301,7 @@ function toField(f) {
     inputType: f.inputType,
     isEnabled: f.isEnabled,
     isMandatory: f.isMandatory,
+    isEditable: f.isEditable,
   };
   if (f.validation) out.validation = f.validation;
   Object.assign(out, f.settings || {});

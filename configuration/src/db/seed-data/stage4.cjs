@@ -10,6 +10,10 @@
  * the configurability matrix's locks ("3 Stage 3 & 4", sections 4 and 5): no field is
  * locked (`isLocked`, `isMandatoryLocked` default to false); `followsParent` fields are shown / required only when the parent answer asks for
  * it, so neither can be set on its own.
+ *
+ * `isEditable` (whether a saved answer can be changed later) is not in the Phase 1 JSON; it
+ * is published after `isMandatory`, as patient registration publishes it, and every field
+ * starts editable.
  */
 
 /** A Yes / No radio, stored as `Y` / `N`; `alertOn` is the answer that raises an alert. */
@@ -377,6 +381,7 @@ const STAGE4_DEFAULTS = [
   options: null,
   isLocked: false,
   isMandatoryLocked: false,
+  isEditable: true,
   ...field,
   platform: 'Mobile',
 }));
@@ -389,6 +394,7 @@ function toField(f) {
     inputType: f.inputType,
     isEnabled: f.isEnabled,
     isMandatory: f.isMandatory,
+    isEditable: f.isEditable,
   };
   if (f.validation) out.validation = f.validation;
   Object.assign(out, f.settings || {});

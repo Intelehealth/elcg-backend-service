@@ -143,6 +143,35 @@ describe('PUT /api/visitDetails/updateIsMandatory/:id', () => {
   });
 });
 
+describe('PUT /api/visitDetails/updateIsEditable/:id', () => {
+  it('publishes isEditable after isMandatory, every field editable, and returns it to admins', async () => {
+    const { fields } = await visitDetails();
+    expect(fields.every((f) => f.isEditable === true)).toBe(true);
+    expect(Object.keys(fields[0]).slice(0, 6)).toEqual(['key', 'label', 'inputType', 'isEnabled', 'isMandatory', 'isEditable']);
+    const res = await request(app).get('/api/visitDetails/all').set('Authorization', adminAuth());
+    expect(res.body.visitDetails.fields[0]).toMatchObject({ key: 'admissionDate', isEditable: true });
+  });
+
+  it('changes a locked field too, rewrites the bundle entry unpublished and audits it', async () => {
+    expect((await put(`/updateIsEditable/${await fieldId('admissionDate')}`, { isEditable: false })).status).toBe(200);
+    expect(await bundleField('admissionDate')).toMatchObject({ isEditable: false });
+    const entry = await DicConfig.findOne({ where: { key: 'screens.visitDetails' } });
+    expect(entry?.published).toBe(false);
+    const [audit] = await AuditTrail.findAll();
+    expect(audit.activityType).toBe('VISIT DETAILS FIELD EDITABLE STATUS UPDATED');
+    expect(audit.description).toBe('"Admission Date" visit details field marked as not editable.');
+  });
+
+  it('403 for a nurse; does nothing when unchanged; 404 / 400 for bad input', async () => {
+    const id = await fieldId('bedNumber');
+    expect((await put(`/updateIsEditable/${id}`, { isEditable: false }, nurseAuth())).status).toBe(403);
+    expect((await put(`/updateIsEditable/${id}`, { isEditable: true })).status).toBe(200);
+    expect(await AuditTrail.count()).toBe(0);
+    expect((await put('/updateIsEditable/9999', { isEditable: false })).status).toBe(404);
+    expect((await put(`/updateIsEditable/${id}`, { isEditable: 'no' })).status).toBe(400);
+  });
+});
+
 describe('PUT /api/visitDetails/updateValidation/:id', () => {
   it('narrows the parity maximum; the minimum stays 0', async () => {
     expect((await put(`/updateValidation/${await fieldId('totalBirth')}`, { validation: { max: 10 } })).status).toBe(200);

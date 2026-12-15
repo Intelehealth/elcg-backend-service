@@ -3,6 +3,7 @@ import * as visitDetailsService from '@/modules/visit-details/visit-details.serv
 import { actorFrom } from '@/utils/request-actor';
 import {
   FieldIdParam,
+  UpdateIsEditableSchema,
   UpdateIsEnabledSchema,
   UpdateIsMandatorySchema,
   UpdateLabelSchema,
@@ -30,6 +31,14 @@ export async function updateIsMandatory(req: Request, res: Response): Promise<vo
   const { id } = FieldIdParam.parse(req.params);
   const { isMandatory } = UpdateIsMandatorySchema.parse(req.body);
   await visitDetailsService.updateIsMandatory(id, isMandatory, actorFrom(req));
+  res.status(200).json({ success: true });
+}
+
+/** `PUT /api/visitDetails/updateIsEditable/:id` */
+export async function updateIsEditable(req: Request, res: Response): Promise<void> {
+  const { id } = FieldIdParam.parse(req.params);
+  const { isEditable } = UpdateIsEditableSchema.parse(req.body);
+  await visitDetailsService.updateIsEditable(id, isEditable, actorFrom(req));
   res.status(200).json({ success: true });
 }
 

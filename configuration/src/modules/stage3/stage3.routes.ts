@@ -24,6 +24,9 @@ router.put('/updateIsEnabled/:id', adminOnly, asyncHandler(stage3Controller.upda
 /* PUT /api/stage3/updateIsMandatory/:id — { isMandatory } */
 router.put('/updateIsMandatory/:id', adminOnly, asyncHandler(stage3Controller.updateIsMandatory));
 
+/* PUT /api/stage3/updateIsEditable/:id — { isEditable } */
+router.put('/updateIsEditable/:id', adminOnly, asyncHandler(stage3Controller.updateIsEditable));
+
 /* PUT /api/stage3/updateLabel/:id — { label: { en, hi, … } } */
 router.put('/updateLabel/:id', adminOnly, asyncHandler(stage3Controller.updateLabel));
 

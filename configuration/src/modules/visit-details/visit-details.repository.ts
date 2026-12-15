@@ -4,7 +4,7 @@ import { VisitDetailsField } from '@/modules/visit-details/visit-details.model';
 type FieldChanges = Partial<
   Pick<
     VisitDetailsField,
-    'isEnabled' | 'isMandatory' | 'validation' | 'settings' | 'options' | 'label'
+    'isEnabled' | 'isMandatory' | 'isEditable' | 'validation' | 'settings' | 'options' | 'label'
   >
 >;
 

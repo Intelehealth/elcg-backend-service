@@ -10,6 +10,10 @@
  * locks ("3 Stage 3 & 4"): `isLocked` (Locked ON: cannot be hidden), `isMandatoryLocked`
  * (Locked mandatory) and `followsParent` (shown / required only when the parent answer
  * asks for it, so neither can be set on its own).
+ *
+ * `isEditable` (whether a saved answer can be changed later) is not in the Phase 1 JSON; it
+ * is published after `isMandatory`, as patient registration publishes it, and every field
+ * starts editable.
  */
 
 /** Options whose stored value is their English label, all shown. */
@@ -434,6 +438,7 @@ const STAGE3_DEFAULTS = [
   validation: null,
   settings: null,
   options: null,
+  isEditable: true,
   ...field,
   platform: 'Mobile',
 }));
@@ -446,6 +451,7 @@ function toField(f) {
     inputType: f.inputType,
     isEnabled: f.isEnabled,
     isMandatory: f.isMandatory,
+    isEditable: f.isEditable,
   };
   if (f.validation) out.validation = f.validation;
   Object.assign(out, f.settings || {});

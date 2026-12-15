@@ -168,7 +168,7 @@ components:
       description: >-
         One visit details field as published. validation, settings (multiSelect, source,
         defaultValue, derivation) and options appear where they apply.
-      required: [key, label, inputType, isEnabled, isMandatory]
+      required: [key, label, inputType, isEnabled, isMandatory, isEditable]
       properties:
         key: { type: string, example: totalBirth }
         label:
@@ -178,6 +178,7 @@ components:
         inputType: { type: string, example: Number }
         isEnabled: { type: boolean }
         isMandatory: { type: boolean }
+        isEditable: { type: boolean, description: Whether a saved answer can be changed later }
         validation:
           type: object
           additionalProperties: true
@@ -198,7 +199,7 @@ components:
         One Stage 3 field as published. validation, settings (multiSelect, appliesTo,
         defaultValue, viabilityThresholdWeeks, codingStandard, classificationStandard) and
         options appear where they apply.
-      required: [key, label, inputType, isEnabled, isMandatory]
+      required: [key, label, inputType, isEnabled, isMandatory, isEditable]
       properties:
         key: { type: string, example: modeOfDelivery }
         label:
@@ -208,6 +209,7 @@ components:
         inputType: { type: string, example: Dropdown }
         isEnabled: { type: boolean }
         isMandatory: { type: boolean }
+        isEditable: { type: boolean, description: Whether a saved answer can be changed later }
         validation: { type: object, additionalProperties: true }
         appliesTo:
           type: array
@@ -251,7 +253,7 @@ components:
       description: >-
         One Stage 4 field as published. validation, settings (alert, multiSelect) and options
         appear where they apply. Keys repeat across the two sections.
-      required: [key, label, inputType, isEnabled, isMandatory]
+      required: [key, label, inputType, isEnabled, isMandatory, isEditable]
       properties:
         key: { type: string, example: pulse }
         label:
@@ -261,6 +263,7 @@ components:
         inputType: { type: string, example: Integer }
         isEnabled: { type: boolean }
         isMandatory: { type: boolean }
+        isEditable: { type: boolean, description: Whether a saved answer can be changed later }
         validation:
           type: object
           additionalProperties: true
@@ -1201,6 +1204,28 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /api/visitDetails/updateIsEditable/{id}:
+    put:
+      tags: [Visit Details]
+      summary: Whether a saved answer can be changed later; locks do not limit it (Admin only)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [isEditable]
+              properties:
+                isEditable: { type: boolean }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /api/visitDetails/updateValidation/{id}:
     put:
       tags: [Visit Details]
@@ -1418,6 +1443,28 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /api/stage3/updateIsEditable/{id}:
+    put:
+      tags: [Stage 3]
+      summary: Whether a saved answer can be changed later; follows-parent fields refuse (Admin only)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [isEditable]
+              properties:
+                isEditable: { type: boolean }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /api/stage3/updateLabel/{id}:
     put:
       tags: [Stage 3]
@@ -1586,6 +1633,28 @@ paths:
               required: [isMandatory]
               properties:
                 isMandatory: { type: boolean }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/stage4/updateIsEditable/{id}:
+    put:
+      tags: [Stage 4]
+      summary: Whether a saved answer can be changed later; follows-parent fields refuse (Admin only)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [isEditable]
+              properties:
+                isEditable: { type: boolean }
       responses:
         '200': { $ref: '#/components/responses/Success' }
         '400': { $ref: '#/components/responses/ValidationError' }

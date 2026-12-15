@@ -38,6 +38,7 @@ function toField(row: Stage3Field): Stage3FieldItem {
     inputType: row.inputType,
     isEnabled: Boolean(row.isEnabled),
     isMandatory: Boolean(row.isMandatory),
+    isEditable: Boolean(row.isEditable),
   };
   if (row.validation) field.validation = row.validation;
   Object.assign(field, row.settings ?? {});
@@ -165,6 +166,27 @@ export async function updateIsMandatory(
     AUDIT_ACTIVITY.STAGE3_FIELD_MANDATORY_STATUS_UPDATED,
     `"${field.name}" stage 3 field marked as ${isMandatory ? 'mandatory' : 'not mandatory'}.`,
     (transaction) => stage3Repository.updateFieldById(id, { isMandatory }, transaction),
+  );
+}
+
+/**
+ * Whether a saved answer can be changed later. Not limited by the locks, as in patient
+ * registration. Follows-parent fields cannot: they go with their parent answer.
+ */
+export async function updateIsEditable(
+  id: number,
+  isEditable: boolean,
+  actor: AuditActor,
+): Promise<void> {
+  const field = await findFieldOrThrow(id);
+  assertNotFollowingParent(field);
+  if (Boolean(field.isEditable) === isEditable) return;
+
+  await saveChange(
+    actor,
+    AUDIT_ACTIVITY.STAGE3_FIELD_EDITABLE_STATUS_UPDATED,
+    `"${field.name}" stage 3 field marked as ${isEditable ? 'editable' : 'not editable'}.`,
+    (transaction) => stage3Repository.updateFieldById(id, { isEditable }, transaction),
   );
 }
 

@@ -36,6 +36,7 @@ function toField(row: VisitDetailsField): VisitDetailsFieldItem {
     inputType: row.inputType,
     isEnabled: Boolean(row.isEnabled),
     isMandatory: Boolean(row.isMandatory),
+    isEditable: Boolean(row.isEditable),
   };
   if (row.validation) field.validation = row.validation;
   Object.assign(field, row.settings ?? {});
@@ -129,6 +130,26 @@ export async function updateIsMandatory(
     AUDIT_ACTIVITY.VISIT_DETAILS_FIELD_MANDATORY_STATUS_UPDATED,
     `"${field.name}" visit details field marked as ${isMandatory ? 'mandatory' : 'not mandatory'}.`,
     (transaction) => visitDetailsRepository.updateById(id, { isMandatory }, transaction),
+  );
+}
+
+/**
+ * Whether a saved answer can be changed later. Not limited by `isLocked`, as in patient
+ * registration: a locked field is always shown, but may still be read-only once saved.
+ */
+export async function updateIsEditable(
+  id: number,
+  isEditable: boolean,
+  actor: AuditActor,
+): Promise<void> {
+  const field = await findFieldOrThrow(id);
+  if (Boolean(field.isEditable) === isEditable) return;
+
+  await saveChange(
+    actor,
+    AUDIT_ACTIVITY.VISIT_DETAILS_FIELD_EDITABLE_STATUS_UPDATED,
+    `"${field.name}" visit details field marked as ${isEditable ? 'editable' : 'not editable'}.`,
+    (transaction) => visitDetailsRepository.updateById(id, { isEditable }, transaction),
   );
 }
 

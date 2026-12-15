@@ -187,6 +187,55 @@ describe('PUT /api/stage4/updateIsMandatory/:id', () => {
   });
 });
 
+describe('PUT /api/stage4/updateIsEditable/:id', () => {
+  it('publishes isEditable after isMandatory, every field editable', async () => {
+    const fields = (await stage4()).sections.flatMap((s) => s.fields);
+    expect(fields.every((f) => f.isEditable === true)).toBe(true);
+    expect(Object.keys(fields[0]).slice(0, 6)).toEqual([
+      'key',
+      'label',
+      'inputType',
+      'isEnabled',
+      'isMandatory',
+      'isEditable',
+    ]);
+  });
+
+  it("changes one section's field only, rewrites the bundle unpublished and audits it", async () => {
+    expect(
+      (
+        await put(`/updateIsEditable/${await fieldId(WOMAN, 'respiratoryRate')}`, {
+          isEditable: false,
+        })
+      ).status,
+    ).toBe(200);
+    expect(await bundleField(WOMAN, 'respiratoryRate')).toMatchObject({ isEditable: false });
+    expect(await bundleField(NEWBORN, 'respiratoryRate')).toMatchObject({ isEditable: true });
+    const entry = await DicConfig.findOne({ where: { key: 'screens.stage4' } });
+    expect(entry?.published).toBe(false);
+    const [audit] = await AuditTrail.findAll();
+    expect(audit.activityType).toBe('STAGE 4 FIELD EDITABLE STATUS UPDATED');
+  });
+
+  it('400 FIELD_FOLLOWS_PARENT for a follows-parent field', async () => {
+    const res = await put(`/updateIsEditable/${await fieldId(WOMAN, 'complicationSignsType')}`, {
+      isEditable: false,
+    });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('FIELD_FOLLOWS_PARENT');
+  });
+
+  it('403 for a nurse; does nothing when unchanged; 404 for an unknown id', async () => {
+    const id = await fieldId(WOMAN, 'pulse');
+    expect((await put(`/updateIsEditable/${id}`, { isEditable: false }, nurseAuth())).status).toBe(
+      403,
+    );
+    expect((await put(`/updateIsEditable/${id}`, { isEditable: true })).status).toBe(200);
+    expect(await AuditTrail.count()).toBe(0);
+    expect((await put('/updateIsEditable/9999', { isEditable: false })).status).toBe(404);
+  });
+});
+
 describe('PUT /api/stage4/updateValidation/:id', () => {
   it('narrows the pulse range; the unit stays', async () => {
     expect(

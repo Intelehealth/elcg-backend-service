@@ -16,6 +16,7 @@ unpublished. Apps see it after `POST /api/config/publish`, in
 | `GET /api/stage4/all` | Bearer | | `{ stage4: { sections: [...] } }`, each field with `id`, `name`, `isLocked`, `isMandatoryLocked`, `followsParent`, `guardrail`, `optionRule`, `platform`, timestamps |
 | `PUT /api/stage4/updateIsEnabled/:id` | Admin | `{ isEnabled }` | `{ success: true }` |
 | `PUT /api/stage4/updateIsMandatory/:id` | Admin | `{ isMandatory }` | `{ success: true }` |
+| `PUT /api/stage4/updateIsEditable/:id` | Admin | `{ isEditable }` | `{ success: true }` |
 | `PUT /api/stage4/updateValidation/:id` | Admin | `{ validation: { min, max } }` | `{ success: true }` |
 | `PUT /api/stage4/updateLabel/:id` | Admin | `{ label: { en, hi, … } }` | `{ success: true }` |
 | `PUT /api/stage4/updateOption/:id` | Admin | `{ value, isEnabled?, label? }` | `{ success: true }` |
@@ -26,8 +27,8 @@ option list can be reordered, so there is no `updateOptionOrder`.
 ## Published shape
 
 `{ "sections": [ { key, label, isEnabled, fields: [...] } ] }`, identical to the config,
-property order included. A field has `key`, `label`, `inputType`, `isEnabled`, `isMandatory`,
-then where they apply `validation`, its settings (`alert`, `multiSelect`) and `options`.
+property order included, apart from `isEditable` (see Locks). A field has `key`, `label`,
+`inputType`, `isEnabled`, `isMandatory`, `isEditable`, then where they apply `validation`, its settings (`alert`, `multiSelect`) and `options`.
 Yes / No answers are stored as `Y` / `N`; `isAlert` marks the answer that raises an alert.
 
 Keys repeat across the two sections (`respiratoryRate`, `temperature`, `complicationSigns`,
@@ -42,6 +43,12 @@ the columns are there for clinical review). `followsParent` fields are shown and
 when their parent answer asks for it, so neither can be set on its own
 (`400 FIELD_FOLLOWS_PARENT`): `complicationSignsType` and `complicationSignsOther` in both
 sections. Every field's label can change.
+
+`isEditable` says whether a saved answer can be changed later. It is not in the Phase 1 JSON;
+it is published after `isMandatory`, as patient registration publishes it (the apps read a
+missing `isEditable` as editable). Every field starts editable. `updateIsEditable` is not
+limited by `isLocked` or `isMandatoryLocked`; follows-parent fields refuse it
+(`400 FIELD_FOLLOWS_PARENT`), as they go with their parent answer.
 
 ## Entry ranges
 
@@ -118,5 +125,6 @@ and new values.
 - `stage4.controller.ts` / `stage4.routes.ts`: HTTP layer
 - `stage4.model.ts`: `mst_stage4_section`, `mst_stage4`
 - `src/db/migrations/20261214000002-create-mst-stage4.cjs`
+- `src/db/migrations/20261215000001-add-is-editable-to-visit-details-stage3-stage4.cjs`: `is_editable`
 - `src/db/seed-data/stage4.cjs` and its two seeders (sections and fields, bundle entry)
 - `src/utils/field-options.ts` (shared with `visit-details`, `stage3`): option change

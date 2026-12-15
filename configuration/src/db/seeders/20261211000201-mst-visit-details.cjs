@@ -16,6 +16,7 @@ module.exports = {
         section: f.section,
         input_type: f.inputType,
         is_mandatory: f.isMandatory,
+        is_editable: f.isEditable,
         is_enabled: f.isEnabled,
         is_locked: f.isLocked,
         validation: json(f.validation),

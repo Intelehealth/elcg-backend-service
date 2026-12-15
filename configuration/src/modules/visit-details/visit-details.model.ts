@@ -19,7 +19,8 @@ export type VisitDetailsPlatform = (typeof VISIT_DETAILS_PLATFORMS)[number];
 /**
  * One visit details field (`screens.visitDetails.fields`).
  *
- * `isLocked` fields cannot be hidden or made optional. `validation`, `settings` and
+ * `isLocked` fields cannot be hidden or made optional. `isEditable` (whether a saved answer
+ * can be changed later) is not limited by the lock. `validation`, `settings` and
  * `options` are published as the config shows them; `settings` (`multiSelect`, `source`,
  * `defaultValue`, `derivation`) is spread after `validation`. `section` groups fields on
  * the admin screen and is not published.
@@ -34,6 +35,7 @@ export class VisitDetailsField extends Model<
   declare section: string;
   declare inputType: string;
   declare isMandatory: boolean;
+  declare isEditable: boolean;
   declare isEnabled: boolean;
   declare isLocked: boolean;
   declare validation: FieldValidation | null;
@@ -54,6 +56,7 @@ VisitDetailsField.init(
     section: { type: DataTypes.STRING(50), allowNull: false },
     inputType: { type: DataTypes.STRING(50), allowNull: false },
     isMandatory: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    isEditable: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
     isEnabled: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
     isLocked: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
     validation: { type: DataTypes.JSON, allowNull: true },
