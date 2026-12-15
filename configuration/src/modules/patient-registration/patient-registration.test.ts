@@ -92,7 +92,7 @@ describe('seed data', () => {
     expect(sections[0]).toMatchObject({ key: 'personal', label: { en: 'Personal' }, isEnabled: true });
     expect(sections[0].addressHierarchy).toBeUndefined();
     expect(sections[0].fields.map((f) => f.key)).toEqual([
-      'firstName', 'middleName', 'lastName', 'gender', 'dateOfBirth', 'age', 'mobileNumber', 'alternateMobileNumber',
+      'profilePhoto', 'firstName', 'middleName', 'lastName', 'gender', 'dateOfBirth', 'age', 'mobileNumber', 'alternateMobileNumber',
     ]);
     expect(sections[1].addressHierarchy?.levels.map((f) => f.key)).toEqual(['country', 'province', 'district']);
     expect(sections[1].fields.map((f) => f.key)).toEqual([
@@ -136,6 +136,52 @@ describe('seed data', () => {
   });
 });
 
+describe('profile photo', () => {
+  it('is the first personal field: optional, editable, no validation or settings', async () => {
+    const { sections } = await registration();
+    expect(sections[0].fields[0]).toEqual({
+      key: 'profilePhoto',
+      label: { en: 'Profile Photo' },
+      inputType: 'Image upload',
+      isEnabled: true,
+      isMandatory: false,
+      isEditable: true,
+    });
+    const res = await request(app).get('/api/pr/all').set('Authorization', adminAuth());
+    expect(res.body.registration.sections[0].fields[0]).toMatchObject({ name: 'Profile Photo', isLocked: false });
+  });
+
+  it('can be hidden, made mandatory, made read-only and renamed', async () => {
+    const id = await fieldId('profilePhoto');
+    expect((await put(`/updateIsEnabled/${id}`, { isEnabled: false })).status).toBe(200);
+    expect((await put(`/updateIsMandatory/${id}`, { isMandatory: true })).status).toBe(200);
+    expect((await put(`/updateIsEditable/${id}`, { isEditable: false })).status).toBe(200);
+    expect((await put(`/updateLabel/${id}`, { label: { en: 'Photo', hi: 'फ़ोटो' } })).status).toBe(200);
+    expect(await bundleField('profilePhoto')).toMatchObject({
+      label: { en: 'Photo', hi: 'फ़ोटो' },
+      isEnabled: false,
+      isMandatory: true,
+      isEditable: false,
+    });
+  });
+
+  it('400 for validation and settings, which it does not have', async () => {
+    const id = await fieldId('profilePhoto');
+    const validation = await put(`/updateValidation/${id}`, { validation: { maxSizeKb: 500 } });
+    expect(validation.body.error.code).toBe('VALIDATION_NOT_CONFIGURABLE');
+    const settings = await put(`/updateSettings/${id}`, { settings: { source: 'camera' } });
+    expect(settings.body.error.code).toBe('SETTINGS_NOT_CONFIGURABLE');
+  });
+
+  it('keeps its place first when ids are out of order (sortOrder, not id)', async () => {
+    await PatientRegistrationField.update({ sortOrder: 99 }, { where: { key: 'firstName' } });
+    const res = await request(app).get('/api/pr/all').set('Authorization', adminAuth());
+    const keys = res.body.registration.sections[0].fields.map((f: Json) => f.key);
+    expect(keys[0]).toBe('profilePhoto');
+    expect(keys[keys.length - 1]).toBe('firstName');
+  });
+});
+
 describe('GET /api/pr/all', () => {
   it('401 without a token', async () => {
     expect((await request(app).get('/api/pr/all')).status).toBe(401);
@@ -145,7 +191,7 @@ describe('GET /api/pr/all', () => {
     const res = await request(app).get('/api/pr/all').set('Authorization', nurseAuth());
     expect(res.status).toBe(200);
     const [personal, address] = res.body.registration.sections;
-    expect(personal.fields[0]).toMatchObject({
+    expect(personal.fields[1]).toMatchObject({
       id: expect.any(Number),
       name: 'First Name',
       key: 'firstName',

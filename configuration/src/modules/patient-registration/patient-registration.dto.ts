@@ -3,6 +3,7 @@ import { LabelSchema } from '@/utils/label';
 
 /** Field keys, as the eZazi Phase 1 config names them. */
 export const PR_KEY = {
+  PROFILE_PHOTO: 'profilePhoto',
   FIRST_NAME: 'firstName',
   MIDDLE_NAME: 'middleName',
   LAST_NAME: 'lastName',

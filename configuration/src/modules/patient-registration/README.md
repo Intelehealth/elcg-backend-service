@@ -53,11 +53,13 @@ have no `isEditable`.
 
 ## Fields
 
-Seeded from `src/db/seed-data/patient-registration.cjs`, in this order.
+Seeded from `src/db/seed-data/patient-registration.cjs`, in this order. The apps render the
+fields in `sortOrder` (seed order), not by id, so a field added later can still come first.
 
 | Section | Key | Label | Input | Mandatory | Locked | Validation / settings |
 |---|---|---|---|---|---|---|
-| personal | `firstName` | First Name | Text | yes | **yes** | `pattern` null, min 1 (fixed) |
+| personal | `profilePhoto` | Profile Photo | Image upload | | | none |
+| | `firstName` | First Name | Text | yes | **yes** | `pattern` null, min 1 (fixed) |
 | | `middleName` | Middle Name | Text | | | min 1 (fixed) |
 | | `lastName` | Last Name | Text | yes | | `pattern` null, min 1 (fixed) |
 | | `gender` | Gender | Radio buttons | yes | **yes** | options Female (on), Male (off) |
@@ -138,9 +140,10 @@ otherwise `400 LABEL_LANGUAGE_NOT_SUPPORTED`. Each label is at most 100 characte
   other: [] }` with `name`, `key`, the flags and `validations`.
 - **camelCase everywhere**: properties and keys (`mobileNumber`, `villageTownCity`;
   IH `p_phone_number`, `a_village_town_city`). Audit activity types are IH's.
-- **No `Other` section**, no profile photo, and no `patient_reg_address` /
-  `patient_reg_other` flags: eZazi registers Personal and Address only.
-- **New**: `alternateMobileNumber`, `label` per language, `updateLabel`, `updateSettings`.
+- **No `Other` section**, and no `patient_reg_address` / `patient_reg_other` flags: eZazi
+  registers Personal and Address only.
+- **New**: `profilePhoto` (not in the Phase 1 JSON either: from the admin design, the first
+  Personal row; optional, no validation or settings), `alternateMobileNumber`, `label` per language, `updateLabel`, `updateSettings`.
   `updateValidation` is IH's `updateValidations`, taking `{ validation }`.
 - **Validation is checked** against each field's settings and guardrails. IH stored any
   object.
@@ -157,4 +160,6 @@ otherwise `400 LABEL_LANGUAGE_NOT_SUPPORTED`. Each label is at most 100 characte
 - `patient-registration.controller.ts` / `patient-registration.routes.ts`: HTTP layer
 - `patient-registration.model.ts`: `mst_patient_registration_section`, `mst_patient_registration`
 - `src/db/migrations/20261209000001-create-mst-patient-registration.cjs`
+- `src/db/migrations/20261215000002-add-profile-photo-to-patient-registration.cjs`: `sort_order`, and
+  the photo on a database seeded before it
 - `src/db/seed-data/patient-registration.cjs` and its two seeders (sections and fields, bundle entry)

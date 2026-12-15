@@ -28,6 +28,7 @@ module.exports = {
         name: f.name,
         key: f.key,
         section: f.section,
+        sort_order: f.sortOrder,
         input_type: f.inputType,
         is_hierarchy_level: f.isHierarchyLevel,
         is_mandatory: f.isMandatory,

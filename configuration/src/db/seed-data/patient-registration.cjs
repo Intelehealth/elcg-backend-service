@@ -12,7 +12,12 @@
  * First" 4). Gender offers Female only (Male is switched off): the app registers women.
  * The postal code length is the default (India) client's; Nepal sets 5 through the admin API.
  *
- * `name` is the English name admins see; the apps show `label`.
+ * `profilePhoto` is not in the Phase 1 JSON: it comes from the admin design (Personal, first
+ * row), optional, with no validation or settings. The apps keep the photo as the patient's
+ * `patient_photo`.
+ *
+ * `name` is the English name admins see; the apps show `label`. `sortOrder` is the order
+ * the apps render the fields in (seed order).
  */
 const MOBILE = { minLength: 10, maxLength: 10, pattern: null, callingCode: '+91' };
 
@@ -22,6 +27,10 @@ const PATIENT_REGISTRATION_SECTIONS = [
 ];
 
 const PATIENT_REGISTRATION_DEFAULTS = [
+  {
+    key: 'profilePhoto', name: 'Profile Photo', section: 'personal', label: 'Profile Photo', inputType: 'Image upload',
+    isEnabled: true, isMandatory: false, isEditable: true, isLocked: false,
+  },
   {
     key: 'firstName', name: 'First Name', section: 'personal', label: 'First Name', inputType: 'Text',
     isEnabled: true, isMandatory: true, isEditable: true, isLocked: true, validation: { pattern: null, minLength: 1 },
@@ -95,7 +104,7 @@ const PATIENT_REGISTRATION_DEFAULTS = [
     isEnabled: true, isMandatory: false, isEditable: true, isLocked: false,
     validation: { minLength: 6, maxLength: 6, pattern: null },
   },
-].map((field) => ({
+].map((field, index) => ({
   isHierarchyLevel: false,
   validation: null,
   options: null,
@@ -103,6 +112,7 @@ const PATIENT_REGISTRATION_DEFAULTS = [
   ...field,
   label: { en: field.label },
   platform: 'Mobile',
+  sortOrder: index + 1,
 }));
 
 /** One field as published, built the way the service builds it. */
