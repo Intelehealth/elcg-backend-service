@@ -5,6 +5,8 @@
  * sign tokens locally using the private key + verify with the public key.
  */
 process.env.NODE_ENV = 'test';
+/* The throwaway keys below, whatever a local .env points the service at (e.g. auth-gateway's real public key). */
+process.env.JWT_PUBLIC_KEY_PATH = 'keys/jwt-public.pem';
 
 import fs from 'fs';
 import os from 'os';

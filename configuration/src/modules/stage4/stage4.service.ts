@@ -6,6 +6,7 @@ import * as configRepository from '@/modules/config/config.repository';
 import * as auditTrailRepository from '@/modules/audit-trail/audit-trail.repository';
 import { AUDIT_ACTIVITY, type AuditActivity } from '@/modules/audit-trail/audit-trail.model';
 import { canonicalJson } from '@/utils/canonical-json';
+import { nestChildren } from '@/utils/dependent-fields';
 import { assertActiveLanguages, type Label } from '@/utils/label';
 import { changeOption, type OptionChange } from '@/utils/field-options';
 import {
@@ -77,14 +78,17 @@ function toField(row: Stage4Field, unit: TemperatureUnit): Stage4FieldItem {
     field.validation = temperature ? temperatureValidationIn(row.validation, unit) : row.validation;
   }
   const settings = row.settings ?? {};
-  const alert = settings.alert as Record<string, number> | undefined;
+  const alert = settings.alert as Record<string, number | boolean> | undefined;
   Object.assign(
     field,
     temperature && alert
       ? {
           ...settings,
           alert: Object.fromEntries(
-            Object.entries(alert).map(([name, value]) => [name, fromStored(value, unit)]),
+            Object.entries(alert).map(([name, value]) => [
+              name,
+              typeof value === 'number' ? fromStored(value, unit) : value,
+            ]),
           ),
         }
       : settings,
@@ -109,6 +113,8 @@ function toAdminField(row: Stage4Field, unit: TemperatureUnit): Stage4AdminField
     followsParent: Boolean(row.followsParent),
     guardrail: guardrailFor(ref, unit),
     optionRule: (row.options && OPTION_RULES[ref]) || null,
+    parentKey: row.parentKey ?? null,
+    parentValue: row.parentValue ?? null,
     platform: row.platform,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -116,7 +122,7 @@ function toAdminField(row: Stage4Field, unit: TemperatureUnit): Stage4AdminField
 }
 
 /** The fields grouped into their sections, both in seed order. */
-function toStage4<F>(
+function toStage4<F extends Stage4FieldItem>(
   sections: Stage4Section[],
   rows: Stage4Field[],
   toItem: (row: Stage4Field) => F,
@@ -127,7 +133,14 @@ function toStage4<F>(
       label: section.label ?? null,
       isEnabled: Boolean(section.isEnabled),
       ...(section.settings ?? {}),
-      fields: rows.filter((row) => row.section === section.key).map(toItem),
+      fields: nestChildren(
+        rows
+          .filter((row) => row.section === section.key)
+          .map((row) => ({
+            link: { parentKey: row.parentKey ?? null, parentValue: row.parentValue ?? null },
+            item: toItem(row),
+          })),
+      ),
     })),
   };
 }
@@ -148,18 +161,26 @@ function assertNotFollowingParent(field: Stage4Field): void {
 }
 
 /**
- * Rewrites the bundle's `screens.stage4` entry (unpublished) in the deployment's temperature
- * unit. Also called by the locale module when the unit changes.
+ * The bundle's `screens.stage4` entry as the tables give it now (JSON text).
+ * Temperatures are given in the deployment's unit.
  */
-export async function rebuildBundle(transaction: Transaction): Promise<void> {
+export async function buildBundleValue(transaction?: Transaction): Promise<string> {
   const [sections, rows, unit] = await Promise.all([
     stage4Repository.findAllSections(transaction),
     stage4Repository.findAllFields(transaction),
     localeRepository.findTemperatureUnit(transaction),
   ]);
+  return JSON.stringify(toStage4(sections, rows, (row) => toField(row, unit)));
+}
+
+/**
+ * Rewrites the bundle's `screens.stage4` entry (unpublished) in the deployment's temperature
+ * unit. Also called by the locale module when the unit changes.
+ */
+export async function rebuildBundle(transaction: Transaction): Promise<void> {
   await configRepository.updateConfigValue(
     STAGE4_BUNDLE_KEY,
-    JSON.stringify(toStage4(sections, rows, (row) => toField(row, unit))),
+    await buildBundleValue(transaction),
     transaction,
   );
 }

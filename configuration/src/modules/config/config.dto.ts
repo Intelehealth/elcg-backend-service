@@ -1,3 +1,5 @@
+import { z } from 'zod';
+
 /** How a `dic_config.value` is parsed into the bundle. Same set as IH. */
 export const CONFIG_VALUE_TYPES = ['string', 'number', 'boolean', 'array', 'json'] as const;
 export type ConfigValueType = (typeof CONFIG_VALUE_TYPES)[number];
@@ -40,3 +42,33 @@ export type PublishedConfig = ConfigBundle & {
 /** Messages kept from IH so existing clients that show them read the same. */
 export const NOTHING_TO_PUBLISH = 'There are no any changes to publish';
 export const NOTHING_PUBLISHED = 'There are no any published config';
+
+export const UNKNOWN_CONFIG_KEY = 'Unknown config key';
+
+/**
+ * `POST /api/config/publish`: no body (or no `keys`) publishes every pending key, as IH
+ * does; `keys` publishes only those, e.g. one admin section (`screens.registration`).
+ */
+export const PublishSchema = z.object({
+  keys: z.array(z.string().trim().min(1).max(100)).min(1).max(50).optional(),
+});
+
+/** A publish as `GET /api/config/status` shows it. */
+export interface PublishInfo {
+  version: number;
+  publishedAt: Date;
+  publishedBy: string | null;
+}
+
+/** One key's publish status: whether it has unpublished changes, and the publish that shipped its current value. */
+export interface ConfigKeyStatus {
+  key: string;
+  published: boolean;
+  lastPublish: PublishInfo | null;
+}
+
+/** `GET /api/config/status`: the current bundle version, then every key. */
+export interface ConfigStatus {
+  latest: PublishInfo | null;
+  keys: ConfigKeyStatus[];
+}

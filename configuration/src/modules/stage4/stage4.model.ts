@@ -76,6 +76,9 @@ export class Stage4Field extends Model<
   declare settings: FieldSettings | null;
   declare options: FieldOption[] | null;
   declare label: Label | null;
+  /** The field that reveals this one, and its option value that does; null at top level. */
+  declare parentKey: CreationOptional<string | null>;
+  declare parentValue: CreationOptional<string | null>;
   declare platform: Stage4Platform | null;
   declare createdAt: CreationOptional<Date>;
   declare updatedAt: CreationOptional<Date>;
@@ -99,6 +102,8 @@ Stage4Field.init(
     settings: { type: DataTypes.JSON, allowNull: true },
     options: { type: DataTypes.JSON, allowNull: true },
     label: { type: DataTypes.JSON, allowNull: true },
+    parentKey: { type: DataTypes.STRING(100), allowNull: true },
+    parentValue: { type: DataTypes.STRING(200), allowNull: true },
     platform: { type: DataTypes.ENUM(...STAGE4_PLATFORMS), allowNull: true },
     createdAt: DataTypes.DATE,
     updatedAt: DataTypes.DATE,

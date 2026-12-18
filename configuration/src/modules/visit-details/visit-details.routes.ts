@@ -42,9 +42,6 @@ router.put(
   asyncHandler(visitDetailsController.updateValidation),
 );
 
-/* PUT /api/visitDetails/updateSettings/:id — { settings } */
-router.put('/updateSettings/:id', adminOnly, asyncHandler(visitDetailsController.updateSettings));
-
 /* PUT /api/visitDetails/updateLabel/:id — { label: { en, hi, … } } */
 router.put('/updateLabel/:id', adminOnly, asyncHandler(visitDetailsController.updateLabel));
 

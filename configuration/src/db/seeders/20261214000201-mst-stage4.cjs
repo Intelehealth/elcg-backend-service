@@ -36,6 +36,8 @@ module.exports = {
         settings: json(f.settings),
         options: json(f.options),
         label: json(f.label),
+        parent_key: f.parentKey,
+        parent_value: f.parentValue,
         platform: f.platform,
         created_at: now,
         updated_at: now,

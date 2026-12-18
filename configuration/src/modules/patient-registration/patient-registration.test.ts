@@ -94,7 +94,7 @@ describe('seed data', () => {
     expect(sections[0].fields.map((f) => f.key)).toEqual([
       'profilePhoto', 'firstName', 'middleName', 'lastName', 'gender', 'dateOfBirth', 'age', 'mobileNumber', 'alternateMobileNumber',
     ]);
-    expect(sections[1].addressHierarchy?.levels.map((f) => f.key)).toEqual(['country', 'province', 'district']);
+    expect(sections[1].addressHierarchy?.levels.map((f) => f.key)).toEqual(['country', 'state', 'district']);
     expect(sections[1].fields.map((f) => f.key)).toEqual([
       'villageTownCity', 'addressLine1', 'addressLine2', 'postalCode',
     ]);
@@ -102,33 +102,36 @@ describe('seed data', () => {
 
   it('publishes each field in the config\'s property order, without settings that do not apply', async () => {
     expect(Object.keys((await bundleField('dateOfBirth')) as Json)).toEqual([
-      'key', 'label', 'inputType', 'isEnabled', 'isMandatory', 'isEditable', 'validation', 'captureMode',
+      'key', 'label', 'inputType', 'isEnabled', 'isMandatory', 'isEditable', 'validation', 'captureMode', 'derivedFrom',
     ]);
     expect(await bundleField('dateOfBirth')).toMatchObject({
-      validation: { maxDate: { value: -13, unit: 'years' }, belowMinAge: 'softWarning' },
-      captureMode: 'dob',
+      validation: { maxDate: { value: -13, unit: 'years' }, belowMinAge: 'block' },
+      captureMode: 'dobOrAge',
+      derivedFrom: 'age',
     });
     expect(await bundleField('age')).toMatchObject({
-      validation: { min: 13, max: 99, unit: 'years', belowMinAge: 'softWarning' },
+      validation: { min: 13, max: 99, unit: 'years', belowMinAge: 'block' },
       derivedFrom: 'dateOfBirth',
     });
     expect(await bundleField('gender')).toEqual({
       key: 'gender',
       label: { en: 'Gender' },
-      inputType: 'Radio buttons',
+      inputType: 'Option',
       isEnabled: true,
       isMandatory: true,
-      options: [
-        { value: 'Female', label: { en: 'Female' }, isEnabled: true },
-        { value: 'Male', label: { en: 'Male' }, isEnabled: false },
-      ],
+      isEditable: false,
+      options: [{ value: 'Female', label: { en: 'Female' }, isEnabled: true }],
+      multiSelect: false,
+      defaultValue: 'Female',
     });
     expect(await bundleField('country')).toEqual({
       key: 'country',
       label: { en: 'Country' },
-      inputType: 'Dropdown',
+      inputType: 'Option',
       isEnabled: true,
       isMandatory: true,
+      isEditable: false,
+      multiSelect: false,
       source: 'masterData',
       defaultValue: 'India',
       hideWhenSingleOption: false,
@@ -141,8 +144,8 @@ describe('profile photo', () => {
     const { sections } = await registration();
     expect(sections[0].fields[0]).toEqual({
       key: 'profilePhoto',
-      label: { en: 'Profile Photo' },
-      inputType: 'Image upload',
+      label: { en: 'Profile photo' },
+      inputType: 'Photo',
       isEnabled: true,
       isMandatory: false,
       isEditable: true,
@@ -198,9 +201,9 @@ describe('GET /api/pr/all', () => {
       isLocked: true,
       platform: 'Mobile',
       label: { en: 'First Name' },
-      validation: { pattern: null, minLength: 1 },
+      validation: { pattern: '^[A-Za-z ]+$', minLength: 1 },
     });
-    expect(address.addressHierarchy.levels[1]).toMatchObject({ key: 'province', isLocked: false });
+    expect(address.addressHierarchy.levels[1]).toMatchObject({ key: 'state', isLocked: false });
   });
 });
 
@@ -334,10 +337,10 @@ describe('PUT /api/pr/updateValidation/:id', () => {
     });
     expect(res.status).toBe(200);
     expect(await bundleField('dateOfBirth')).toMatchObject({
-      validation: { maxDate: { value: -12, unit: 'years' }, belowMinAge: 'softWarning' },
+      validation: { maxDate: { value: -12, unit: 'years' }, belowMinAge: 'block' },
     });
     expect(await bundleField('age')).toMatchObject({
-      validation: { min: 12, max: 99, unit: 'years', belowMinAge: 'softWarning' },
+      validation: { min: 12, max: 99, unit: 'years', belowMinAge: 'block' },
     });
   });
 
@@ -355,7 +358,7 @@ describe('PUT /api/pr/updateValidation/:id', () => {
     expect((await put(`/updateValidation/${dob}`, { validation: { maxDate: { value: -99 } } })).status).toBe(400);
     expect((await put(`/updateValidation/${age}`, { validation: { min: 9, max: 99 } })).status).toBe(400);
     expect((await put(`/updateValidation/${age}`, { validation: { min: 13, max: 100 } })).status).toBe(400);
-    expect((await put(`/updateValidation/${age}`, { validation: { min: 13, max: 99, belowMinAge: 'block' } })).status).toBe(400);
+    expect((await put(`/updateValidation/${age}`, { validation: { min: 13, max: 99, belowMinAge: 'allow' } })).status).toBe(400);
   });
 
   it.each(['firstName', 'villageTownCity', 'addressLine1', 'gender', 'country'])(
@@ -382,11 +385,30 @@ describe('PUT /api/pr/updateValidation/:id', () => {
   });
 });
 
+describe('under-age rule', () => {
+  it('is blocking by default; switching it on Date of birth switches Age too, and moving a limit keeps it', async () => {
+    const dob = await fieldId('dateOfBirth');
+    expect((await put(`/updateValidation/${dob}`, { validation: { maxDate: { value: -13 }, belowMinAge: 'softWarning' } })).status).toBe(200);
+    expect(await bundleField('age')).toMatchObject({ validation: { belowMinAge: 'softWarning' } });
+    expect((await put(`/updateValidation/${dob}`, { validation: { maxDate: { value: -14 } } })).status).toBe(200);
+    expect(await bundleField('dateOfBirth')).toMatchObject({ validation: { maxDate: { value: -14 }, belowMinAge: 'softWarning' } });
+    expect(await bundleField('age')).toMatchObject({ validation: { min: 14, belowMinAge: 'softWarning' } });
+  });
+});
+
+describe('fixed editable setting', () => {
+  it.each(['gender', 'country', 'state', 'district'])('400 EDITABLE_NOT_APPLICABLE for %s', async (key) => {
+    const res = await put(`/updateIsEditable/${await fieldId(key)}`, { isEditable: true });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('EDITABLE_NOT_APPLICABLE');
+  });
+});
+
 describe('PUT /api/pr/updateSettings/:id', () => {
   it("changes Date of birth's capture mode and audits it", async () => {
-    const res = await put(`/updateSettings/${await fieldId('dateOfBirth')}`, { settings: { captureMode: 'either' } });
+    const res = await put(`/updateSettings/${await fieldId('dateOfBirth')}`, { settings: { captureMode: 'dob' } });
     expect(res.status).toBe(200);
-    expect(await bundleField('dateOfBirth')).toMatchObject({ captureMode: 'either' });
+    expect(await bundleField('dateOfBirth')).toMatchObject({ captureMode: 'dob', derivedFrom: 'age' });
     const [audit] = await AuditTrail.findAll();
     expect(audit.activityType).toBe('PATIENT REGISTRATION FIELD SETTINGS UPDATED');
     expect((await put(`/updateSettings/${await fieldId('dateOfBirth')}`, { settings: { captureMode: 'yob' } })).status).toBe(400);
@@ -405,7 +427,7 @@ describe('PUT /api/pr/updateSettings/:id', () => {
     expect((await put(`/updateSettings/${id}`, { settings: { source: 'freeText' } })).status).toBe(400);
   });
 
-  it.each(['firstName', 'age', 'province'])('400 SETTINGS_NOT_CONFIGURABLE for %s', async (key) => {
+  it.each(['firstName', 'age', 'state'])('400 SETTINGS_NOT_CONFIGURABLE for %s', async (key) => {
     const res = await put(`/updateSettings/${await fieldId(key)}`, { settings: { captureMode: 'dob' } });
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('SETTINGS_NOT_CONFIGURABLE');

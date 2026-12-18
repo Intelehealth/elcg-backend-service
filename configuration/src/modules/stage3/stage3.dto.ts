@@ -115,6 +115,9 @@ export type Stage3AdminField = Stage3FieldItem & {
   isMandatoryLocked: boolean;
   followsParent: boolean;
   optionRule: OptionRule | null;
+  /** The field that reveals this one and its option value; null at top level. */
+  parentKey: string | null;
+  parentValue: string | null;
   platform: string | null;
   createdAt: Date;
   updatedAt: Date;

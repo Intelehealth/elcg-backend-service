@@ -184,6 +184,9 @@ export type Stage4AdminField = Stage4FieldItem & {
   followsParent: boolean;
   guardrail: RangeGuardrail | null;
   optionRule: OptionRule | null;
+  /** The field that reveals this one and its option value; null at top level. */
+  parentKey: string | null;
+  parentValue: string | null;
   platform: string | null;
   createdAt: Date;
   updatedAt: Date;

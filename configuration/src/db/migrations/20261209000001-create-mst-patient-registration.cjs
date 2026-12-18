@@ -11,6 +11,7 @@
  *   `settings` the field-level settings published next to `validation` (`captureMode`,
  *   `derivedFrom`, `source`, `defaultValue`, `hideWhenSingleOption`). `is_editable` is null
  *   for fields the setting does not apply to (gender, address hierarchy levels).
+ *   `sort_order` is the order the fields render in, as the config lists them.
  *
  * @type {import('sequelize-cli').Migration}
  */
@@ -35,6 +36,7 @@ module.exports = {
       name:               { type: Sequelize.STRING(100), allowNull: false, unique: true },
       key:                { type: Sequelize.STRING(100), allowNull: false, unique: true },
       section:            { type: Sequelize.STRING(50), allowNull: false },
+      sort_order:         { type: Sequelize.INTEGER, allowNull: false, defaultValue: 0 },
       input_type:         { type: Sequelize.STRING(50), allowNull: false },
       is_hierarchy_level: { type: Sequelize.BOOLEAN, allowNull: false, defaultValue: false },
       is_mandatory:       { type: Sequelize.BOOLEAN, allowNull: false, defaultValue: false },

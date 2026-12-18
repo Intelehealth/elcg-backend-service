@@ -6,6 +6,7 @@ import * as configRepository from '@/modules/config/config.repository';
 import * as auditTrailRepository from '@/modules/audit-trail/audit-trail.repository';
 import { AUDIT_ACTIVITY, type AuditActivity } from '@/modules/audit-trail/audit-trail.model';
 import { canonicalJson } from '@/utils/canonical-json';
+import { nestChildren } from '@/utils/dependent-fields';
 import { assertActiveLanguages, type Label } from '@/utils/label';
 import {
   changeOption,
@@ -55,6 +56,8 @@ function toAdminField(row: Stage3Field): Stage3AdminField {
     isMandatoryLocked: Boolean(row.isMandatoryLocked),
     followsParent: Boolean(row.followsParent),
     optionRule: (row.options && OPTION_RULES[row.key]) || null,
+    parentKey: row.parentKey ?? null,
+    parentValue: row.parentValue ?? null,
     platform: row.platform,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -62,7 +65,7 @@ function toAdminField(row: Stage3Field): Stage3AdminField {
 }
 
 /** The fields grouped into their sections, both in seed order. */
-function toStage3<F>(
+function toStage3<F extends Stage3FieldItem>(
   sections: Stage3Section[],
   rows: Stage3Field[],
   toItem: (row: Stage3Field) => F,
@@ -73,7 +76,14 @@ function toStage3<F>(
       label: section.label ?? null,
       isEnabled: Boolean(section.isEnabled),
       ...(section.settings ?? {}),
-      fields: rows.filter((row) => row.section === section.key).map(toItem),
+      fields: nestChildren(
+        rows
+          .filter((row) => row.section === section.key)
+          .map((row) => ({
+            link: { parentKey: row.parentKey ?? null, parentValue: row.parentValue ?? null },
+            item: toItem(row),
+          })),
+      ),
     })),
   };
 }
@@ -94,6 +104,17 @@ function assertNotFollowingParent(field: Stage3Field): void {
 }
 
 /**
+ * The bundle's `screens.stage3` entry as the tables give it now (JSON text).
+ */
+export async function buildBundleValue(transaction?: Transaction): Promise<string> {
+  const [sections, rows] = await Promise.all([
+    stage3Repository.findAllSections(transaction),
+    stage3Repository.findAllFields(transaction),
+  ]);
+  return JSON.stringify(toStage3(sections, rows, toField));
+}
+
+/**
  * Applies a change, rewrites the bundle's `screens.stage3` entry (unpublished) and writes
  * the audit entry, all in one transaction.
  */
@@ -105,13 +126,9 @@ async function saveChange(
 ): Promise<void> {
   await sequelize.transaction(async (transaction) => {
     await apply(transaction);
-    const [sections, rows] = await Promise.all([
-      stage3Repository.findAllSections(transaction),
-      stage3Repository.findAllFields(transaction),
-    ]);
     await configRepository.updateConfigValue(
       STAGE3_BUNDLE_KEY,
-      JSON.stringify(toStage3(sections, rows, toField)),
+      await buildBundleValue(transaction),
       transaction,
     );
     await auditTrailRepository.record(actor, activity, description, transaction);

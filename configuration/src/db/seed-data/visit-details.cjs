@@ -1,297 +1,58 @@
 'use strict';
 
-/**
- * Default visit details: the 21 fields of 'Config response revamp - phase1 (latest).json'
- * (`screens.visitDetails`), with its keys, labels, input types, validation, settings and
- * options unchanged. `name` (the English name admins see), `section` (the configurability
- * matrix's grouping, for the admin screen only) and `isLocked` (the matrix's 'Locked ON')
- * are not published.
- *
- * `isEditable` (whether a saved answer can be changed later) is not in the Phase 1 JSON; it
- * is published after `isMandatory`, as patient registration publishes it, and every field
- * starts editable.
- */
-const RISK_FACTORS = [
-  'None',
-  'Previous LSCS (History of Cesarean Section)',
-  'Young Primigravida (Age less than 20 Years)',
-  'Elderly Gravida (Age more than 35 Years)',
-  'Grand Multipara (> 4 Livebirths)',
-  'History of Abortions',
-  'History of Stillbirth',
-  'History of Neonatal Deaths',
-  'History of Newborn with Congenital Defect',
-  'History of Obstructed Labour',
-  'History of Premature Birth',
-  'History of Newborn with Low Birth Weight (< 2500 g)',
-  'History of Newborn with Excess Birth Weight (> 4500 g)',
-  'History of Treatment for Infertility',
-  'History of Surgery on Reproductive Tract',
-  'History of Spinal Deformities (Scoliosis/Kyphosis/Polio)',
-  'History of Admission for High BP in the previous pregnancy',
-  'History of Thalassemia',
-  'Short Stature (Height < 145 cm)',
-  'Pregnancy Induced Hypertension (PIH)(Hihg BP in Pregnancy)',
-  'Pre-eclampsia',
-  'Severe Pre-eclampsia',
-  'Eclampsia (Pre-eclamsic Toxemia)',
-  'Severe Anemia (Hb < 7 g/dl)',
-  'Rh Negative Pregnancy',
-  'Gestational Diabetes Mellitus (GDM)',
-  'Hypothyroidism (Pregnancy/Systemic Disease)',
-  'Syphilis',
-  'Twin (Multiple) Pregnancy',
-  'Placenta Previa (Low lying placenta)',
-  'Intra-Uterine Growth Retardation (IUGR)',
-  'HIV (AIDS) Infection',
-  'Hepatitis B Infection',
-  'Malpresentation',
-  'Diabetes Mellitus (Systemic Disease)',
-  'Asthma (Systemic Disease)',
-  'Epilepsy (Seizure Disorder/Convulsions)(Systemic Disease)',
-  'Tuberculosis (Systemic Disease)',
-  'Hypertension (High BP) (Systemic Disease)',
-  'Heart Disease (Systemic Disease)',
-  'Other',
-];
+const { PHASE1_CONFIG, flattenFields, nestChildren } = require('./phase1-config.cjs');
 
-const VISIT_DETAILS_DEFAULTS = [
-  {
-    key: 'admissionDate',
-    name: 'Admission Date',
-    section: 'admission',
-    label: { en: 'Admission date' },
-    inputType: 'Date picker',
-    isEnabled: true,
-    isMandatory: true,
-    isLocked: true,
-    validation: { minDate: { value: -10, unit: 'days' }, maxDate: { value: 0, unit: 'days' } },
-  },
-  {
-    key: 'admissionTime',
-    name: 'Admission Time',
-    section: 'admission',
-    label: { en: 'Admission time' },
-    inputType: 'Time picker',
-    isEnabled: true,
-    isMandatory: true,
-    isLocked: true,
-  },
-  {
-    key: 'totalBirth',
-    name: 'Parity',
-    section: 'obstetricHistory',
-    label: { en: 'Parity' },
-    inputType: 'Number',
-    isEnabled: true,
-    isMandatory: true,
-    isLocked: true,
-    validation: { min: 0, max: 15 },
-  },
-  {
-    key: 'totalAbortion',
-    name: 'Total Abortions',
-    section: 'obstetricHistory',
-    label: { en: 'Total abortions' },
-    inputType: 'Number',
-    isEnabled: true,
-    isMandatory: true,
-    isLocked: true,
-    validation: { min: 0, max: 8 },
-  },
-  {
-    key: 'gravida',
-    name: 'Gravida',
-    section: 'obstetricHistory',
-    label: { en: 'Gravida' },
-    inputType: 'Auto',
-    isEnabled: true,
-    isMandatory: true,
-    isLocked: true,
-    validation: { min: 0, max: 20 },
-    settings: { derivation: { method: 'birthsPlusAbortionsPlusOne', allowManualOverride: true } },
-  },
-  {
-    key: 'labourOnset',
-    name: 'Labour Onset',
-    section: 'labour',
-    label: { en: 'Labour Onset' },
-    inputType: 'Options',
-    isEnabled: true,
-    isMandatory: true,
-    isLocked: true,
-    options: [{ value: 'Spontaneous', label: { en: 'Spontaneous' }, isEnabled: true }, { value: 'Induced', label: { en: 'Induced' }, isEnabled: true }],
-  },
-  {
-    key: 'lmp',
-    name: 'LMP',
-    section: 'dating',
-    label: { en: 'LMP' },
-    inputType: 'Date picker',
-    isEnabled: true,
-    isMandatory: true,
-    isLocked: true,
-    validation: { minDate: { value: -44, unit: 'weeks' }, maxDate: { value: 0, unit: 'days' } },
-  },
-  {
-    key: 'edd',
-    name: 'EDD',
-    section: 'dating',
-    label: { en: 'EDD' },
-    inputType: 'Date picker (auto)',
-    isEnabled: true,
-    isMandatory: true,
-    isLocked: true,
-    settings: { derivation: { method: 'naegele', allowManualOverride: false } },
-  },
-  {
-    key: 'activeLabourDate',
-    name: 'Active Labour Date',
-    section: 'labour',
-    label: { en: 'Active labour date' },
-    inputType: 'Date picker',
-    isEnabled: true,
-    isMandatory: true,
-    isLocked: true,
-    validation: { minDate: { value: -15, unit: 'hours' }, maxDate: { value: 0, unit: 'days' } },
-  },
-  {
-    key: 'activeLabourTime',
-    name: 'Active Labour Time',
-    section: 'labour',
-    label: { en: 'Active labour time' },
-    inputType: 'Time picker',
-    isEnabled: true,
-    isMandatory: true,
-    isLocked: true,
-  },
-  {
-    key: 'ruptureMembraneStatus',
-    name: 'Rupture of Membranes',
-    section: 'labour',
-    label: { en: 'Rupture of Membranes' },
-    inputType: 'Dropdown',
-    isEnabled: true,
-    isMandatory: true,
-    isLocked: true,
-    options: [{ value: 'Known', label: { en: 'Known' }, isEnabled: true }, { value: 'Unknown', label: { en: 'Unknown' }, isEnabled: true }, { value: 'Intact', label: { en: 'Intact' }, isEnabled: true }],
-  },
-  {
-    key: 'rupturedMembranesDate',
-    name: 'Ruptured Membranes Date',
-    section: 'labour',
-    label: { en: 'Ruptured membranes date' },
-    inputType: 'Date picker',
-    isEnabled: true,
-    isMandatory: true,
-    isLocked: true,
-    validation: { minDate: { field: 'visitDetails.edd', value: -4, unit: 'weeks' }, maxDate: { value: 0, unit: 'days' } },
-  },
-  {
-    key: 'rupturedMembranesTime',
-    name: 'Ruptured Membranes Time',
-    section: 'labour',
-    label: { en: 'Ruptured membranes time' },
-    inputType: 'Time picker',
-    isEnabled: true,
-    isMandatory: true,
-    isLocked: true,
-  },
-  {
-    key: 'riskFactors',
-    name: 'Risk Factors',
-    section: 'facilityTeam',
-    label: { en: 'Risk factors' },
-    inputType: 'Options list (multi)',
-    isEnabled: true,
-    isMandatory: true,
-    isLocked: false,
-    settings: { multiSelect: true },
-    options: RISK_FACTORS.map((value) => ({ value, label: { en: value }, isEnabled: true })),
-  },
-  {
-    key: 'riskFactorsOther',
-    name: 'Risk Factors (Other)',
-    section: 'facilityTeam',
-    label: { en: 'Other risk factor' },
-    inputType: 'Text',
-    isEnabled: true,
-    isMandatory: true,
-    isLocked: false,
-    validation: { minLength: 1 },
-  },
-  {
-    key: 'hospitalMaternity',
-    name: 'Hospital / Maternity',
-    section: 'facilityTeam',
-    label: { en: 'Hospital / Maternity' },
-    inputType: 'Options list',
-    isEnabled: true,
-    isMandatory: true,
-    isLocked: true,
-    settings: { source: 'masterData', defaultValue: null },
-  },
-  {
-    key: 'hospitalMaternityOther',
-    name: 'Hospital / Maternity (Other)',
-    section: 'facilityTeam',
-    label: { en: 'Hospital/Maternity (Other)' },
-    inputType: 'Text',
-    isEnabled: true,
-    isMandatory: true,
-    isLocked: false,
-    validation: { minLength: 1 },
-  },
-  {
-    key: 'hospitalId',
-    name: 'Hospital ID',
-    section: 'facilityTeam',
-    label: { en: 'Hospital ID' },
-    inputType: 'Alphanumeric',
-    isEnabled: true,
-    isMandatory: false,
-    isLocked: false,
-    validation: { pattern: null, allowedSymbols: '', minLength: 1, maxLength: 10 },
-  },
-  {
-    key: 'bedNumber',
-    name: 'Bed Number',
-    section: 'facilityTeam',
-    label: { en: 'Bed number' },
-    inputType: 'Alphanumeric',
-    isEnabled: true,
-    isMandatory: false,
-    isLocked: false,
-    validation: { pattern: null, allowedSymbols: '', minLength: 1, maxLength: 3 },
-  },
-  {
-    key: 'primaryDoctor',
-    name: 'Primary Doctor',
-    section: 'facilityTeam',
-    label: { en: 'Primary Doctor' },
-    inputType: 'Provider list',
-    isEnabled: true,
-    isMandatory: true,
-    isLocked: true,
-  },
-  {
-    key: 'secondaryDoctor',
-    name: 'Secondary Doctor',
-    section: 'facilityTeam',
-    label: { en: 'Secondary Doctor' },
-    inputType: 'Provider list',
-    isEnabled: true,
-    isMandatory: false,
-    isLocked: false,
-  },
-].map((field) => ({
-  validation: null,
-  settings: null,
-  options: null,
-  isEditable: true,
-  ...field,
-  platform: 'Mobile',
+/**
+ * Default visit details: the sections and fields of the Phase 1 config
+ * (`screens.visitDetails` in `phase1-config.json`), dependent fields included, with every
+ * published value unchanged, and its `parityVsAge` rule (published as it is; not
+ * configurable yet).
+ *
+ * Not published, per field: `name` (the English name admins see) and `isLocked` (the
+ * configurability matrix's 'Locked ON'). A field's `section` is the key of the config section
+ * it is in.
+ */
+const ADMIN = {
+  admissionDate: { name: 'Admission Date', isLocked: true },
+  admissionTime: { name: 'Admission Time', isLocked: true },
+  totalBirth: { name: 'Parity', isLocked: true },
+  totalAbortion: { name: 'Total Abortions', isLocked: true },
+  gravida: { name: 'Gravida', isLocked: true },
+  labourOnset: { name: 'Labour Onset', isLocked: true },
+  lmp: { name: 'LMP', isLocked: true },
+  edd: { name: 'EDD', isLocked: true },
+  activeLabourDate: { name: 'Active Labour Date', isLocked: true },
+  activeLabourTime: { name: 'Active Labour Time', isLocked: true },
+  ruptureMembraneStatus: { name: 'Rupture of Membranes', isLocked: true },
+  rupturedMembranesDate: { name: 'Ruptured Membranes Date', isLocked: true },
+  rupturedMembranesTime: { name: 'Ruptured Membranes Time', isLocked: true },
+  riskFactors: { name: 'Risk Factors', isLocked: false },
+  riskFactorsOther: { name: 'Risk Factors (Other)', isLocked: false },
+  hospitalId: { name: 'Hospital ID', isLocked: false },
+  bedNumber: { name: 'Bed Number', isLocked: false },
+  primaryDoctor: { name: 'Primary Doctor', isLocked: true },
+  secondaryDoctor: { name: 'Secondary Doctor', isLocked: false },
+};
+
+const VISIT_DETAILS = PHASE1_CONFIG.screens.visitDetails;
+
+/** The parity-vs-age warning rule, published next to the fields. */
+const PARITY_VS_AGE = VISIT_DETAILS.parityVsAge;
+
+const VISIT_DETAILS_SECTIONS = VISIT_DETAILS.sections.map((s) => ({
+  key: s.key,
+  label: s.label,
+  isEnabled: s.isEnabled,
 }));
+
+const VISIT_DETAILS_DEFAULTS = VISIT_DETAILS.sections.flatMap((section) =>
+  flattenFields(section.fields).map((field) => ({
+    ...field,
+    ...ADMIN[field.key],
+    section: section.key,
+    platform: 'Mobile',
+  })),
+);
 
 /** One field as published, built the way the service builds it. */
 function toField(f) {
@@ -309,9 +70,31 @@ function toField(f) {
   return out;
 }
 
-/** The bundle's `screens.visitDetails` entry, built the way the service builds it. */
+/**
+ * The bundle's `screens.visitDetails` entry, built the way the service builds it: the
+ * sections, each with its fields (dependent fields under the option that reveals them),
+ * then the parity-vs-age rule.
+ */
 function toBundleVisitDetails() {
-  return { fields: VISIT_DETAILS_DEFAULTS.map(toField) };
+  return {
+    sections: VISIT_DETAILS_SECTIONS.map((s) => ({
+      key: s.key,
+      label: s.label,
+      isEnabled: s.isEnabled,
+      fields: nestChildren(
+        VISIT_DETAILS_DEFAULTS.filter((f) => f.section === s.key).map((f) => ({
+          ...f,
+          item: toField(f),
+        })),
+      ),
+    })),
+    parityVsAge: PARITY_VS_AGE,
+  };
 }
 
-module.exports = { VISIT_DETAILS_DEFAULTS, toBundleVisitDetails };
+module.exports = {
+  VISIT_DETAILS_SECTIONS,
+  VISIT_DETAILS_DEFAULTS,
+  PARITY_VS_AGE,
+  toBundleVisitDetails,
+};

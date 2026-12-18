@@ -46,11 +46,11 @@ afterAll(async () => {
 });
 
 describe('seed data', () => {
-  it('starts with chat and video call off, everything else on', async () => {
+  it('starts with every feature on, as the Phase 1 config has them', async () => {
     expect(await bundle()).toEqual({
       stage4: { isEnabled: true },
-      chat: { isEnabled: false },
-      videoCall: { isEnabled: false },
+      chat: { isEnabled: true },
+      videoCall: { isEnabled: true },
       viewLcg: { isEnabled: true, paperSize: 'A4' },
       postpartumReport: { isEnabled: true },
     });
@@ -58,8 +58,8 @@ describe('seed data', () => {
 
   it('the seeded bundle entry is what the service builds', async () => {
     const id = await featureId('chat');
-    await setEnabled(id, { isEnabled: true });
     await setEnabled(id, { isEnabled: false });
+    await setEnabled(id, { isEnabled: true });
     expect(await bundle()).toEqual(seedData.toBundleFeatures());
   });
 });
@@ -94,7 +94,7 @@ describe('GET /api/feature/getByKey/:key', () => {
   it('returns one feature', async () => {
     const res = await request(app).get('/api/feature/getByKey/videoCall').set('Authorization', nurseAuth());
     expect(res.status).toBe(200);
-    expect(res.body.feature).toMatchObject({ key: 'videoCall', isEnabled: false });
+    expect(res.body.feature).toMatchObject({ key: 'videoCall', isEnabled: true });
   });
 
   it('404 for an unknown key, with IH\'s message', async () => {
@@ -109,19 +109,19 @@ describe('PUT /api/feature/updateIsEnabled/:id', () => {
     expect((await setEnabled(await featureId('chat'), { isEnabled: true }, nurseAuth())).status).toBe(403);
   });
 
-  it('switches a feature on, rewrites the bundle entry unpublished and audits it', async () => {
-    const res = await setEnabled(await featureId('chat'), { isEnabled: true });
+  it('switches a feature off, rewrites the bundle entry unpublished and audits it', async () => {
+    const res = await setEnabled(await featureId('chat'), { isEnabled: false });
     expect(res.status).toBe(200);
     expect(res.body).toEqual({ success: true });
 
-    expect((await bundle()).chat).toEqual({ isEnabled: true });
+    expect((await bundle()).chat).toEqual({ isEnabled: false });
     const entry = await DicConfig.findOne({ where: { key: 'features' } });
     expect(entry?.published).toBe(false);
 
     const audit = await AuditTrail.findAll();
     expect(audit).toHaveLength(1);
     expect(audit[0].activityType).toBe('FEATURE CONFIG UPDATED');
-    expect(audit[0].description).toBe('Enabled "chat" config.');
+    expect(audit[0].description).toBe('Disabled "chat" config.');
   });
 
   it('keeps a feature\'s settings when it is switched', async () => {
@@ -145,12 +145,12 @@ describe('PUT /api/feature/updateIsEnabled/:id', () => {
 
 describe('publish', () => {
   it('ships features in the published bundle', async () => {
-    await setEnabled(await featureId('videoCall'), { isEnabled: true });
+    await setEnabled(await featureId('videoCall'), { isEnabled: false });
     expect((await request(app).post('/api/config/publish').set('Authorization', adminAuth())).status).toBe(200);
 
     const res = await request(app).get('/api/config/getPublishedConfig');
     expect(res.status).toBe(200);
-    expect(res.body.features.videoCall).toEqual({ isEnabled: true });
-    expect(res.body.features.chat).toEqual({ isEnabled: false });
+    expect(res.body.features.videoCall).toEqual({ isEnabled: false });
+    expect(res.body.features.chat).toEqual({ isEnabled: true });
   });
 });

@@ -6,6 +6,7 @@ import * as configRepository from '@/modules/config/config.repository';
 import * as auditTrailRepository from '@/modules/audit-trail/audit-trail.repository';
 import { AUDIT_ACTIVITY, type AuditActivity } from '@/modules/audit-trail/audit-trail.model';
 import { canonicalJson } from '@/utils/canonical-json';
+import { nestChildren } from '@/utils/dependent-fields';
 import { assertActiveLanguages, type Label } from '@/utils/label';
 import { changeOption, reorderOptions, type OptionChange } from '@/utils/field-options';
 import {
@@ -13,15 +14,17 @@ import {
   CANT_UPDATE_MANDATORY_IF_LOCKED,
   CONFIGURABLE_OPTION_FIELDS,
   FIELD_NOT_FOUND,
-  FIELD_SETTINGS_SCHEMAS,
   FIELD_VALIDATION_SCHEMAS,
+  PARITY_VS_AGE,
   VISIT_DETAILS_BUNDLE_KEY,
 } from '@/modules/visit-details/visit-details.dto';
 import type { AuditActor } from '@/modules/audit-trail/audit-trail.repository';
-import type { VisitDetailsField } from '@/modules/visit-details/visit-details.model';
+import type {
+  VisitDetailsField,
+  VisitDetailsSection,
+} from '@/modules/visit-details/visit-details.model';
 import type {
   FieldOption,
-  FieldSettings,
   FieldValidation,
   VisitDetails,
   VisitDetailsAdminField,
@@ -44,6 +47,42 @@ function toField(row: VisitDetailsField): VisitDetailsFieldItem {
   return field;
 }
 
+/**
+ * The sections in order, each with its fields in order and every dependent field under the
+ * option of its parent that reveals it; then the parity-vs-age rule.
+ */
+function toVisitDetails<F extends VisitDetailsFieldItem>(
+  sections: VisitDetailsSection[],
+  rows: VisitDetailsField[],
+  toItem: (row: VisitDetailsField) => F,
+): VisitDetails<F> {
+  return {
+    sections: sections.map((section) => ({
+      key: section.key,
+      label: section.label ?? null,
+      isEnabled: Boolean(section.isEnabled),
+      fields: nestChildren(
+        rows
+          .filter((row) => row.section === section.key)
+          .map((row) => ({
+            link: { parentKey: row.parentKey ?? null, parentValue: row.parentValue ?? null },
+            item: toItem(row),
+          })),
+      ),
+    })),
+    parityVsAge: PARITY_VS_AGE,
+  };
+}
+
+async function findSectionsAndFields(
+  transaction?: Transaction,
+): Promise<[VisitDetailsSection[], VisitDetailsField[]]> {
+  return Promise.all([
+    visitDetailsRepository.findAllSections(transaction),
+    visitDetailsRepository.findAll(transaction),
+  ]);
+}
+
 function toAdminField(row: VisitDetailsField): VisitDetailsAdminField {
   return {
     id: row.id,
@@ -51,6 +90,8 @@ function toAdminField(row: VisitDetailsField): VisitDetailsAdminField {
     section: row.section,
     ...toField(row),
     isLocked: Boolean(row.isLocked),
+    parentKey: row.parentKey ?? null,
+    parentValue: row.parentValue ?? null,
     platform: row.platform,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -66,6 +107,14 @@ async function findFieldOrThrow(id: number): Promise<VisitDetailsField> {
 }
 
 /**
+ * The bundle's `screens.visitDetails` entry as the tables give it now (JSON text).
+ */
+export async function buildBundleValue(transaction?: Transaction): Promise<string> {
+  const [sections, rows] = await findSectionsAndFields(transaction);
+  return JSON.stringify(toVisitDetails(sections, rows, toField));
+}
+
+/**
  * Applies a change, rewrites the bundle's `screens.visitDetails` entry (unpublished) and
  * writes the audit entry, all in one transaction.
  */
@@ -77,11 +126,9 @@ async function saveChange(
 ): Promise<void> {
   await sequelize.transaction(async (transaction) => {
     await apply(transaction);
-    const rows = await visitDetailsRepository.findAll(transaction);
-    const bundle: VisitDetails<VisitDetailsFieldItem> = { fields: rows.map(toField) };
     await configRepository.updateConfigValue(
       VISIT_DETAILS_BUNDLE_KEY,
-      JSON.stringify(bundle),
+      await buildBundleValue(transaction),
       transaction,
     );
     await auditTrailRepository.record(actor, activity, description, transaction);
@@ -90,7 +137,8 @@ async function saveChange(
 
 /** The visit details as published, each field with its admin details (`id`, `isLocked`, …). */
 export async function getAll(): Promise<VisitDetails<VisitDetailsAdminField>> {
-  return { fields: (await visitDetailsRepository.findAll()).map(toAdminField) };
+  const [sections, rows] = await findSectionsAndFields();
+  return toVisitDetails(sections, rows, toAdminField);
 }
 
 /** Shows or hides a field. Locked fields cannot change; an unchanged value is a no-op. */
@@ -180,36 +228,6 @@ export async function updateValidation(
     AUDIT_ACTIVITY.VISIT_DETAILS_FIELD_VALIDATION_UPDATED,
     `Old validation ${JSON.stringify(field.validation)} New validation ${JSON.stringify(next)} for "${field.name}" visit details field.`,
     (transaction) => visitDetailsRepository.updateById(id, { validation: next }, transaction),
-  );
-}
-
-/**
- * Changes a field's settings: Hospital / Maternity's `defaultValue`. The given keys
- * replace the stored ones; fixed settings stay.
- */
-export async function updateSettings(
-  id: number,
-  settings: FieldSettings,
-  actor: AuditActor,
-): Promise<void> {
-  const field = await findFieldOrThrow(id);
-  const schema = FIELD_SETTINGS_SCHEMAS[field.key];
-  if (!schema) {
-    throw new HttpError(
-      400,
-      'SETTINGS_NOT_CONFIGURABLE',
-      `"${field.name}" settings cannot be changed`,
-    );
-  }
-
-  const next = { ...(field.settings ?? {}), ...(schema.parse(settings) as FieldSettings) };
-  if (canonicalJson(next) === canonicalJson(field.settings)) return;
-
-  await saveChange(
-    actor,
-    AUDIT_ACTIVITY.VISIT_DETAILS_FIELD_SETTINGS_UPDATED,
-    `Old settings ${JSON.stringify(field.settings)} New settings ${JSON.stringify(next)} for "${field.name}" visit details field.`,
-    (transaction) => visitDetailsRepository.updateById(id, { settings: next }, transaction),
   );
 }
 

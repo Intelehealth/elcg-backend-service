@@ -9,7 +9,6 @@ import {
   UpdateLabelSchema,
   UpdateOptionOrderSchema,
   UpdateOptionSchema,
-  UpdateSettingsSchema,
   UpdateValidationSchema,
 } from '@/modules/visit-details/visit-details.dto';
 
@@ -47,14 +46,6 @@ export async function updateValidation(req: Request, res: Response): Promise<voi
   const { id } = FieldIdParam.parse(req.params);
   const { validation } = UpdateValidationSchema.parse(req.body);
   await visitDetailsService.updateValidation(id, validation, actorFrom(req));
-  res.status(200).json({ success: true });
-}
-
-/** `PUT /api/visitDetails/updateSettings/:id` */
-export async function updateSettings(req: Request, res: Response): Promise<void> {
-  const { id } = FieldIdParam.parse(req.params);
-  const { settings } = UpdateSettingsSchema.parse(req.body);
-  await visitDetailsService.updateSettings(id, settings, actorFrom(req));
   res.status(200).json({ success: true });
 }
 

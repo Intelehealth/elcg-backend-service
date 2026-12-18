@@ -12,7 +12,7 @@ unpublished. Apps see it after `POST /api/config/publish`, in
 
 | Endpoint | Auth | Body | Returns |
 |---|---|---|---|
-| `GET /api/stage3/all` | Bearer | | `{ stage3: { sections: [...] } }`, each field with `id`, `name`, `isLocked`, `isMandatoryLocked`, `followsParent`, `optionRule`, `platform`, timestamps |
+| `GET /api/stage3/all` | Bearer | | `{ stage3: { sections: [...] } }`, each field with `id`, `name`, `isLocked`, `isMandatoryLocked`, `followsParent`, `parentKey`, `parentValue`, `optionRule`, `platform`, timestamps; dependent fields nested |
 | `PUT /api/stage3/updateIsEnabled/:id` | Admin | `{ isEnabled }` | `{ success: true }` |
 | `PUT /api/stage3/updateIsMandatory/:id` | Admin | `{ isMandatory }` | `{ success: true }` |
 | `PUT /api/stage3/updateIsEditable/:id` | Admin | `{ isEditable }` | `{ success: true }` |
@@ -29,12 +29,35 @@ is configurable in Phase 1 (see below).
 `{ "sections": [ { key, label, isEnabled, [repeat], fields: [...] } ] }`. A field has `key`,
 `label`, `inputType`, `isEnabled`, `isMandatory`, `isEditable`, then where they apply `validation`, its
 settings (`multiSelect`, `appliesTo`, `defaultValue`, `viabilityThresholdWeeks`,
-`codingStandard`, `classificationStandard`) and `options`. The values are the config's, apart
-from `placentaDeliveryTime`, which is seeded optional: when the placenta is retained there is
-no delivery time to enter. `typeOfStillbirth` is optional, as in the config, and locked so it
-stays that way. Four fields list `options` before some of their settings in the config, and
-are published with `options` last (`placentaStatus`, `gestation`, `congenitalAnomalyType`,
-`typeOfStillbirth`).
+`codingStandard`, `classificationStandard`) and `options`. Every value is the Phase 1
+config's ('Phase 1 Config Response- Final -17-12-2026 RN.json', kept as
+`src/db/seed-data/phase1-config.json`); `placentaDeliveryTime` is mandatory, as the config
+has it. `typeOfStillbirth` is optional, as in the config, and locked so it stays that way.
+Some fields list `options` before some of their settings in the config, and are published
+with `options` last.
+
+## Dependent fields
+
+A field shown only for one answer of another field is published under that answer, in the
+option's `children`, as 'Phase 1 Config Response- Final -17-12-2026 RN.json' has it, and not
+in the top-level list. A child has the same shape as any field and may have children of its
+own. Each row stores its parent link (`parent_key`: the parent field, `parent_value`: the
+option value that reveals it; null at top level); `GET …/all` returns them as `parentKey` /
+`parentValue` and nests the admin view the same way. Writes still use each field's `id`. The
+links come from the Phase 1 config itself (`src/db/seed-data/phase1-config.json`, read by
+`phase1-config.cjs`).
+
+| Parent field = answer | Children |
+|---|---|
+| `modeOfDelivery` = Other | `modeOfDeliveryOther` |
+| `perinealTear` = Yes | `perinealTearDegree` |
+| `placentaCordAbnormality` = Yes | `placentaCordAbnormalityDetails` |
+| `amtslMedications` = Other | `amtslMedicationsOther` |
+| `typeOfBirth` = Stillbirth | `typeOfStillbirth` |
+| `congenitalAnomalies` = Yes | `congenitalAnomalyType`, and under its Other: `congenitalAnomalyOther` |
+
+The live-birth fields (`apgar1`, `apgar5`, `resuscitation`, `skinToSkinContact`,
+`breastfedWithin1Hour`) stay in the list with `appliesTo: ["Live Birth"]`, as in the config.
 
 ## Locks
 
@@ -63,7 +86,7 @@ Seeded from `src/db/seed-data/stage3.cjs`, in this order, with the config's valu
 | | `perinealTearDegree` | yes | | hide |
 | placentaAndMembranes | `placentaStatus` | yes | | hide, reorder |
 | | `placentaDeliveryDate` | yes | | |
-| | `placentaDeliveryTime` | no (config: yes) | | |
+| | `placentaDeliveryTime` | yes | | |
 | | `placentaCordAbnormality` | no | | relabel only (Yes / No) |
 | | `placentaCordAbnormalityDetails` | yes | follows parent | |
 | | `amtslMedications` | yes | | hide, reorder |
@@ -127,6 +150,5 @@ and new values.
 - `stage3.controller.ts` / `stage3.routes.ts`: HTTP layer
 - `stage3.model.ts`: `mst_stage3_section`, `mst_stage3`
 - `src/db/migrations/20261214000001-create-mst-stage3.cjs`
-- `src/db/migrations/20261215000001-add-is-editable-to-visit-details-stage3-stage4.cjs`: `is_editable`
 - `src/db/seed-data/stage3.cjs` and its two seeders (sections and fields, bundle entry)
 - `src/utils/field-options.ts` (shared with `visit-details`): option change and reorder

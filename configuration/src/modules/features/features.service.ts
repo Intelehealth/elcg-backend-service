@@ -1,3 +1,4 @@
+import { Transaction } from 'sequelize';
 import { sequelize } from '@/db/sequelize';
 import { HttpError } from '@/middleware/error-handler';
 import * as featuresRepository from '@/modules/features/features.repository';
@@ -31,6 +32,13 @@ function toBundle(rows: Feature[]): FeaturesBundle {
   return bundle;
 }
 
+/**
+ * The bundle's `features` entry as the tables give it now (JSON text).
+ */
+export async function buildBundleValue(transaction?: Transaction): Promise<string> {
+  return JSON.stringify(toBundle(await featuresRepository.findAll(transaction)));
+}
+
 /** Every feature, in seed order. */
 export async function getAll(): Promise<FeatureItem[]> {
   return (await featuresRepository.findAll()).map(toItem);
@@ -62,10 +70,9 @@ export async function updateIsEnabled(
 
   await sequelize.transaction(async (transaction) => {
     await featuresRepository.updateIsEnabled(id, isEnabled, transaction);
-    const rows = await featuresRepository.findAll(transaction);
     await configRepository.updateConfigValue(
       FEATURES_BUNDLE_KEY,
-      JSON.stringify(toBundle(rows)),
+      await buildBundleValue(transaction),
       transaction,
     );
     await auditTrailRepository.record(

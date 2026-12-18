@@ -13,7 +13,7 @@ export const PR_KEY = {
   MOBILE_NUMBER: 'mobileNumber',
   ALTERNATE_MOBILE_NUMBER: 'alternateMobileNumber',
   COUNTRY: 'country',
-  PROVINCE: 'province',
+  STATE: 'state',
   DISTRICT: 'district',
   VILLAGE_TOWN_CITY: 'villageTownCity',
   ADDRESS_LINE_1: 'addressLine1',
@@ -25,19 +25,22 @@ export const PR_KEY = {
 export const PATIENT_REGISTRATION_BUNDLE_KEY = 'screens.registration';
 
 /**
- * A field's `pattern`: a regex its value must match, or null for none. Fixed in Phase 1
- * (regex configuration is Phase 2), so an admin may send it only as null. A `Number`
- * input takes digits only; the input type says so, without a pattern.
+ * A configurable field's `pattern`: null in Phase 1 (regex configuration is Phase 2), so an
+ * admin may send it only as null. A `Number` input takes digits only; the input type says
+ * so, without a pattern. Names and the village have fixed patterns from the Phase 1 config.
  */
 const FixedPattern = z.null().default(null);
 
-export const CAPTURE_MODES = ['dob', 'age', 'either'] as const;
+/** How the age is captured: date of birth, age, or either (the Phase 1 config: `dobOrAge`). */
+export const CAPTURE_MODES = ['dob', 'age', 'dobOrAge'] as const;
 
 /**
- * Below the minimum age the app warns and lets the user carry on. Fixed: Phase 1 has no
- * hard block (configurability matrix, "Fix First" 4).
+ * Below the minimum age the app blocks registration (`block`, the Phase 1 config's value)
+ * or warns and lets the user carry on (`softWarning`). Date of birth and Age share it; an
+ * `updateValidation` that leaves it out keeps the current one.
  */
-export const BELOW_MIN_AGE = 'softWarning';
+export const BELOW_MIN_AGE_MODES = ['block', 'softWarning'] as const;
+export const BELOW_MIN_AGE = 'block';
 export const AGE_UNIT = 'years';
 
 /**
@@ -103,7 +106,7 @@ const DateOfBirthValidation = z
         unit: z.literal(AGE_UNIT).default(AGE_UNIT),
       })
       .strict(),
-    belowMinAge: z.literal(BELOW_MIN_AGE).default(BELOW_MIN_AGE),
+    belowMinAge: z.enum(BELOW_MIN_AGE_MODES).optional(),
   })
   .strict();
 
@@ -112,7 +115,7 @@ const AgeValidation = z
     min: boundedInt('min', GUARDRAIL.AGE_YEARS),
     max: boundedInt('max', GUARDRAIL.AGE_YEARS),
     unit: z.literal(AGE_UNIT).default(AGE_UNIT),
-    belowMinAge: z.literal(BELOW_MIN_AGE).default(BELOW_MIN_AGE),
+    belowMinAge: z.enum(BELOW_MIN_AGE_MODES).optional(),
   })
   .strict()
   .refine((v) => v.min < v.max, { message: 'min must be less than max', path: ['min'] });
