@@ -8,8 +8,8 @@ import * as configController from '@/modules/config/config.controller';
  * The config bundle, ported from IH `ConfigRoutes`. Mounted at `/api/config`, so the
  * paths match IH and the mobile app's existing `getPublishedConfig` call.
  *
- * Both reads are public, as in IH: the apps need the bundle (branding included)
- * on splash and login, before anyone has signed in.
+ * Both bundle reads are public, as in IH: the apps need the bundle (branding included)
+ * on splash and login, before anyone has signed in. The publish status needs a token.
  */
 const router = Router();
 
@@ -19,7 +19,10 @@ router.get('/getApplicationConfig', asyncHandler(configController.getApplication
 /* GET /api/config/getPublishedConfig — the last published bundle */
 router.get('/getPublishedConfig', asyncHandler(configController.getPublishedConfig));
 
-/* POST /api/config/publish — publish every pending change as the next version */
+/* GET /api/config/status — per key: unpublished changes, and the publish that shipped it */
+router.get('/status', requireAuth, asyncHandler(configController.getStatus));
+
+/* POST /api/config/publish — { keys? }: publish pending changes (all, or those keys) as the next version */
 router.post(
   '/publish',
   requireAuth,

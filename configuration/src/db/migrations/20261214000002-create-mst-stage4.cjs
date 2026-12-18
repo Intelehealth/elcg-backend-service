@@ -11,6 +11,10 @@
  *   matrix's locks. `validation`, `settings` (`alert`, `multiSelect`) and `options` are
  *   published as the config shows them.
  *
+ * `is_editable`: whether a saved answer can be changed later. `parent_key` / `parent_value`:
+ * the field and option value that reveal a dependent field (published nested in that
+ * option's `children`); null for a top-level field.
+ *
  * @type {import('sequelize-cli').Migration}
  */
 module.exports = {
@@ -36,6 +40,7 @@ module.exports = {
       section:             { type: Sequelize.STRING(50), allowNull: false },
       input_type:          { type: Sequelize.STRING(50), allowNull: false },
       is_mandatory:        { type: Sequelize.BOOLEAN, allowNull: false, defaultValue: false },
+      is_editable:         { type: Sequelize.BOOLEAN, allowNull: false, defaultValue: true },
       is_enabled:          { type: Sequelize.BOOLEAN, allowNull: false, defaultValue: false },
       is_locked:           { type: Sequelize.BOOLEAN, allowNull: false, defaultValue: false },
       is_mandatory_locked: { type: Sequelize.BOOLEAN, allowNull: false, defaultValue: false },
@@ -44,6 +49,8 @@ module.exports = {
       settings:            { type: Sequelize.JSON, allowNull: true },
       options:             { type: Sequelize.JSON, allowNull: true },
       label:               { type: Sequelize.JSON, allowNull: true },
+      parent_key:          { type: Sequelize.STRING(100), allowNull: true },
+      parent_value:        { type: Sequelize.STRING(200), allowNull: true },
       platform:            { type: Sequelize.ENUM('Mobile', 'Webapp', 'Both'), allowNull: true },
       ...timestamps,
       deleted_at:          { type: Sequelize.DATE, allowNull: true },

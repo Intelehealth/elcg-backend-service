@@ -22,8 +22,6 @@ export const VD_KEY = {
   RUPTURED_MEMBRANES_TIME: 'rupturedMembranesTime',
   RISK_FACTORS: 'riskFactors',
   RISK_FACTORS_OTHER: 'riskFactorsOther',
-  HOSPITAL_MATERNITY: 'hospitalMaternity',
-  HOSPITAL_MATERNITY_OTHER: 'hospitalMaternityOther',
   HOSPITAL_ID: 'hospitalId',
   BED_NUMBER: 'bedNumber',
   PRIMARY_DOCTOR: 'primaryDoctor',
@@ -95,16 +93,6 @@ export const FIELD_VALIDATION_SCHEMAS: Readonly<Record<string, z.ZodTypeAny>> = 
   [VD_KEY.BED_NUMBER]: idValidation(GUARDRAIL.BED_NUMBER_MAX_LENGTH),
 };
 
-/**
- * What `updateSettings` accepts, per field. The given settings replace those keys; the
- * field's fixed settings (`source`) stay.
- */
-export const FIELD_SETTINGS_SCHEMAS: Readonly<Record<string, z.ZodTypeAny>> = {
-  [VD_KEY.HOSPITAL_MATERNITY]: z
-    .object({ defaultValue: z.string().trim().min(1).max(100).nullable() })
-    .strict(),
-};
-
 /** Fields whose options an admin may hide, relabel and reorder (matrix VIS-12). */
 export const CONFIGURABLE_OPTION_FIELDS: ReadonlySet<string> = new Set([VD_KEY.RISK_FACTORS]);
 
@@ -113,16 +101,12 @@ export const FieldIdParam = z.object({ id: z.coerce.number().int().positive() })
 
 export const UpdateIsEnabledSchema = z.object({ isEnabled: z.boolean() });
 export const UpdateIsMandatorySchema = z.object({ isMandatory: z.boolean() });
+export const UpdateIsEditableSchema = z.object({ isEditable: z.boolean() });
 export const UpdateLabelSchema = z.object({ label: LabelSchema });
 
 /** The whole validation object; checked per field by the service. */
 export const UpdateValidationSchema = z.object({
   validation: z.record(z.string(), z.unknown()),
-});
-
-/** Settings to change; checked per field by the service. */
-export const UpdateSettingsSchema = z.object({
-  settings: z.record(z.string(), z.unknown()),
 });
 
 export type FieldValidation = Record<string, unknown>;
@@ -138,6 +122,7 @@ export type VisitDetailsFieldItem = {
   inputType: string;
   isEnabled: boolean;
   isMandatory: boolean;
+  isEditable: boolean;
   validation?: FieldValidation;
   options?: FieldOption[];
 } & FieldSettings;
@@ -146,14 +131,41 @@ export type VisitDetailsFieldItem = {
 export type VisitDetailsAdminField = VisitDetailsFieldItem & {
   id: number;
   name: string;
+  /** The key of the section the field is in. */
   section: string;
   isLocked: boolean;
+  /** The field that reveals this one and its option value; null at top level. */
+  parentKey: string | null;
+  parentValue: string | null;
   platform: string | null;
   createdAt: Date;
   updatedAt: Date;
 };
 
-/** `screens.visitDetails` */
-export interface VisitDetails<F> {
+/** One section: `key`, `label`, `isEnabled`, then its `fields`. */
+export interface VisitDetailsSectionItem<F> {
+  key: string;
+  label: Label | null;
+  isEnabled: boolean;
   fields: F[];
 }
+
+/** `screens.visitDetails`: the sections (Admission, Obstetric history, Labour details), then the parity rule. */
+export interface VisitDetails<F> {
+  sections: VisitDetailsSectionItem<F>[];
+  parityVsAge: typeof PARITY_VS_AGE;
+}
+
+/**
+ * The parity-vs-age warning rule, published next to the fields as the Phase 1 config has it
+ * (`screens.visitDetails.parityVsAge`). Fixed for now: the matrix's on / off and two numbers
+ * are not configurable yet. Kept equal to `PARITY_VS_AGE` in
+ * `src/db/seed-data/visit-details.cjs` (the module's test checks it).
+ */
+export const PARITY_VS_AGE = {
+  isEnabled: true,
+  enforcement: 'softWarning',
+  minAgeOfFirstPregnancyYears: 12,
+  minIntervalBetweenPregnanciesMonths: 12,
+  warnWhen: 'totalBirth + totalAbortion > age - minAgeOfFirstPregnancyYears',
+} as const;

@@ -8,13 +8,17 @@ import {
   CONFIG_SCHEMA_VERSION,
   NOTHING_PUBLISHED,
   NOTHING_TO_PUBLISH,
+  UNKNOWN_CONFIG_KEY,
 } from '@/modules/config/config.dto';
 import type { DicConfig } from '@/modules/config/config.model';
+import type { DicPublish } from '@/modules/config/publish.model';
 import type { AuditActor } from '@/modules/audit-trail/audit-trail.repository';
 import type {
   ConfigBundle,
+  ConfigStatus,
   ConfigValueType,
   PublishedConfig,
+  PublishInfo,
 } from '@/modules/config/config.dto';
 
 /** Published bundles are written here, as IH writes `dist/public/configs`. */
@@ -39,20 +43,56 @@ export function parseValue(type: ConfigValueType, value: string | null): unknown
   }
 }
 
+/** A dotted key's path: `screens.registration` → `['screens', 'registration']`. */
+const pathOf = (key: string): string[] => key.split('.');
+
+function getIn(bundle: ConfigBundle, key: string): { found: boolean; value?: unknown } {
+  let node: unknown = bundle;
+  for (const part of pathOf(key)) {
+    if (node === null || typeof node !== 'object' || !(part in node)) return { found: false };
+    node = (node as ConfigBundle)[part];
+  }
+  return { found: true, value: node };
+}
+
+function setIn(bundle: ConfigBundle, key: string, value: unknown): void {
+  const path = pathOf(key);
+  const leaf = path.pop() as string;
+  let parent = bundle;
+  for (const part of path) {
+    parent = (parent[part] ??= {}) as ConfigBundle;
+  }
+  parent[leaf] = value;
+}
+
 /**
  * Every key with its parsed value. A dotted key nests: `screens.registration` becomes
  * `bundle.screens.registration`, so several modules can each own one part of `screens`.
  */
 function toBundle(rows: DicConfig[]): ConfigBundle {
   const bundle: ConfigBundle = {};
+  for (const row of rows) setIn(bundle, row.key, parseValue(row.type, row.value));
+  return bundle;
+}
+
+/**
+ * The bundle with only `keys` at their current value: every other key as the `previous`
+ * bundle published it, and left out if it was never published. Keys keep the order of a
+ * full bundle.
+ */
+function toPartialBundle(
+  rows: DicConfig[],
+  keys: ReadonlySet<string>,
+  previous: ConfigBundle | null,
+): ConfigBundle {
+  const bundle: ConfigBundle = {};
   for (const row of rows) {
-    const path = row.key.split('.');
-    const leaf = path.pop() as string;
-    let parent = bundle;
-    for (const part of path) {
-      parent = (parent[part] ??= {}) as ConfigBundle;
+    if (keys.has(row.key)) {
+      setIn(bundle, row.key, parseValue(row.type, row.value));
+      continue;
     }
-    parent[leaf] = parseValue(row.type, row.value);
+    const published = previous ? getIn(previous, row.key) : { found: false };
+    if (published.found) setIn(bundle, row.key, published.value);
   }
   return bundle;
 }
@@ -75,8 +115,11 @@ export async function getPublishedConfig(): Promise<PublishedConfig> {
   if (!latest) {
     throw new HttpError(400, 'NOTHING_PUBLISHED', NOTHING_PUBLISHED);
   }
+  return readBundle(latest);
+}
 
-  const filePath = resolveInside(CONFIGS_DIR, latest.path);
+async function readBundle(publish: DicPublish): Promise<PublishedConfig> {
+  const filePath = resolveInside(CONFIGS_DIR, publish.path);
   if (!filePath || !fs.existsSync(filePath)) {
     /* The DB row outlived its file: PUBLIC_DIR was not on a persistent volume. */
     throw new HttpError(500, 'PUBLISHED_CONFIG_MISSING', 'Published config file not found');
@@ -85,15 +128,48 @@ export async function getPublishedConfig(): Promise<PublishedConfig> {
 }
 
 /**
- * Writes every key to a new bundle file as the next version, stamped with when and by
- * whom it was published, then records it. `schemaVersion` and `profile` (hardcoded for
- * now) lead, in the Phase 1 config's order. Refuses when every key is already published,
- * as IH does.
+ * Writes the next bundle version, stamped with when and by whom it was published, then
+ * records it. `schemaVersion` and `profile` (hardcoded for now) lead, in the Phase 1
+ * config's order.
+ *
+ * Without `keys` every key is published at its current value, as IH does. With `keys`
+ * (one admin section, say) only those are: every other key goes out as the last bundle
+ * had it, so another section's pending changes stay pending. Either way the call is
+ * refused when none of the keys has a change to publish, as IH does.
  */
-export async function publish(actor: AuditActor): Promise<{ version: number }> {
+export async function publish(
+  actor: AuditActor,
+  keys?: string[],
+): Promise<{ version: number; keys: string[] }> {
   const rows = await configRepository.findAllConfigs();
-  if (!rows.some((row) => !row.published)) {
+  if (keys) {
+    const known = new Set(rows.map((row) => row.key));
+    const unknown = keys.filter((key) => !known.has(key));
+    if (unknown.length) {
+      throw new HttpError(
+        400,
+        'UNKNOWN_CONFIG_KEY',
+        `${UNKNOWN_CONFIG_KEY}: ${unknown.join(', ')}`,
+      );
+    }
+  }
+
+  const selected = keys ? rows.filter((row) => keys.includes(row.key)) : rows;
+  if (!selected.some((row) => !row.published)) {
     throw new HttpError(400, 'NOTHING_TO_PUBLISH', NOTHING_TO_PUBLISH);
+  }
+  /* What this publish ships at a new value: pending keys, and keys never published before. */
+  const shippedKeys = selected
+    .filter((row) => !row.published || row.publishId === null)
+    .map((row) => row.key);
+
+  let body: ConfigBundle;
+  if (keys) {
+    const latest = await configRepository.findLatestPublish();
+    const previous = latest ? await readBundle(latest) : null;
+    body = toPartialBundle(rows, new Set(selected.map((row) => row.key)), previous);
+  } else {
+    body = toBundle(rows);
   }
 
   const version = ((await configRepository.findMaxPublishId()) ?? 0) + 1;
@@ -102,7 +178,7 @@ export async function publish(actor: AuditActor): Promise<{ version: number }> {
     schemaVersion: CONFIG_SCHEMA_VERSION,
     version,
     profile: CONFIG_PROFILE,
-    ...toBundle(rows),
+    ...body,
     publishedAt: publishedAt.toISOString(),
     publishedBy: actor.name,
   };
@@ -111,6 +187,41 @@ export async function publish(actor: AuditActor): Promise<{ version: number }> {
   await fs.promises.mkdir(CONFIGS_DIR, { recursive: true });
   await fs.promises.writeFile(path.join(CONFIGS_DIR, fileName), JSON.stringify(bundle));
 
-  await configRepository.recordPublish(fileName, `configs/${fileName}`, actor, version);
-  return { version };
+  await configRepository.recordPublish({
+    version,
+    name: fileName,
+    path: `configs/${fileName}`,
+    actor,
+    keys: keys ? shippedKeys : null,
+    shippedKeys,
+  });
+  return { version, keys: shippedKeys };
+}
+
+function toPublishInfo(publish: DicPublish): PublishInfo {
+  return { version: publish.id, publishedAt: publish.createdAt, publishedBy: publish.publishedBy };
+}
+
+/**
+ * The current bundle version, and per key whether it has unpublished changes and which
+ * publish shipped its current value: what each admin section's card shows.
+ */
+export async function getStatus(): Promise<ConfigStatus> {
+  const [rows, publishes] = await Promise.all([
+    configRepository.findAllConfigs(),
+    configRepository.findAllPublishes(),
+  ]);
+  const byId = new Map(publishes.map((publish) => [publish.id, publish]));
+  const latest = publishes.length ? publishes[publishes.length - 1] : null;
+  return {
+    latest: latest ? toPublishInfo(latest) : null,
+    keys: rows.map((row) => {
+      const shippedBy = row.publishId === null ? undefined : byId.get(row.publishId);
+      return {
+        key: row.key,
+        published: Boolean(row.published),
+        lastPublish: shippedBy ? toPublishInfo(shippedBy) : null,
+      };
+    }),
+  };
 }

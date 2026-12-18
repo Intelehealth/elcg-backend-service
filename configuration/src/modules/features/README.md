@@ -23,8 +23,8 @@ Seeded from `src/db/seed-data/features.cjs`.
 | Key | Name | Seeded | Settings |
 |---|---|---|---|
 | `stage4` | Stage 4 | on | |
-| `chat` | Chat | **off** | |
-| `videoCall` | Video Call | **off** | |
+| `chat` | Chat | on | |
+| `videoCall` | Video Call | on | |
 | `viewLcg` | View LCG | on | `paperSize: "A4"` |
 | `postpartumReport` | Postpartum Report | on | |
 
@@ -34,8 +34,8 @@ In the bundle, each feature is an object keyed by its key, with its settings nex
 ```json
 "features": {
   "stage4": { "isEnabled": true },
-  "chat": { "isEnabled": false },
-  "videoCall": { "isEnabled": false },
+  "chat": { "isEnabled": true },
+  "videoCall": { "isEnabled": true },
   "viewLcg": { "isEnabled": true, "paperSize": "A4" },
   "postpartumReport": { "isEnabled": true }
 }

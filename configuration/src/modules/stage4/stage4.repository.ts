@@ -2,7 +2,7 @@ import { Transaction } from 'sequelize';
 import { Stage4Field, Stage4Section } from '@/modules/stage4/stage4.model';
 
 type FieldChanges = Partial<
-  Pick<Stage4Field, 'isEnabled' | 'isMandatory' | 'validation' | 'options' | 'label'>
+  Pick<Stage4Field, 'isEnabled' | 'isMandatory' | 'isEditable' | 'validation' | 'options' | 'label'>
 >;
 
 /** Every field in seed order, which is the order the apps render them in. */

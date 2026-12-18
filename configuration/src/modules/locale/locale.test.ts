@@ -7,6 +7,7 @@ import { AuditTrail } from '@/modules/audit-trail/audit-trail.model';
 import { Stage4Field } from '@/modules/stage4/stage4.model';
 import { MstLanguage } from '@/db/models/mst-language.model';
 import { adminAuth, nurseAuth } from '../../../tests/helpers/tokens';
+import { findField } from '../../../tests/helpers/fields';
 
 type Seeder = { up: (queryInterface: QueryInterface) => Promise<void> };
 type Json = Record<string, unknown>;
@@ -35,7 +36,7 @@ async function entry(key: string): Promise<Json> {
 
 async function stage4Field(section: string, key: string): Promise<Json | undefined> {
   const { sections } = (await entry('screens.stage4')) as { sections: Section[] };
-  return sections.find((s) => s.key === section)?.fields.find((f) => f.key === key);
+  return findField(sections.find((s) => s.key === section)?.fields ?? [], key);
 }
 
 async function fieldId(section: string, key: string): Promise<number> {
@@ -211,14 +212,14 @@ describe('PUT /api/locale/updateTemperatureUnit', () => {
   it('publishes every Stage 4 temperature in °C', async () => {
     await setUnit('degC');
     expect(await stage4Field(WOMAN, 'temperature')).toMatchObject({
-      inputType: 'Decimal (°C)',
+      inputType: 'Decimal',
       validation: { min: 32, max: 42.8, unit: 'degC', decimals: 1 },
-      alert: { below: 35, atOrAbove: 37.5 },
+      alert: { min: 35, minInclusive: true, max: 37.5, maxInclusive: false },
     });
     expect(await stage4Field(NEWBORN, 'temperature')).toMatchObject({
-      inputType: 'Decimal (°C)',
+      inputType: 'Decimal',
       validation: { min: 32, max: 42.8, unit: 'degC', decimals: 1 },
-      alert: { below: 36.5, above: 37.5 },
+      alert: { min: 36.5, minInclusive: true, max: 37.5, maxInclusive: true },
     });
     const complications = (await stage4Field(WOMAN, 'complicationSignsType'))?.options as Json[];
     expect(complications[1]).toMatchObject({ label: { en: 'Fever (Temp ≥37.5 °C)' } });

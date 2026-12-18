@@ -11,17 +11,23 @@ import { CONFIG_VALUE_TYPES, type ConfigValueType } from '@/modules/config/confi
 /**
  * One entry of the config bundle, ported from IH `dic_config`. Each module that owns a
  * part of the bundle (theme config, …) rewrites its own key and sets `published` back
- * to false; `POST /api/config/publish` turns every key into the next published bundle.
+ * to false; `POST /api/config/publish` turns every key, or the keys it is given, into the
+ * next published bundle. `publishId` is the `dic_publish` row (bundle version) that shipped
+ * the key's current value, null until it is first published.
  *
  * `value` holds text; `type` says how to parse it into the bundle (see `parseValue`).
  */
-export class DicConfig extends Model<InferAttributes<DicConfig>, InferCreationAttributes<DicConfig>> {
+export class DicConfig extends Model<
+  InferAttributes<DicConfig>,
+  InferCreationAttributes<DicConfig>
+> {
   declare id: CreationOptional<number>;
   declare key: string;
   declare value: string | null;
   declare type: ConfigValueType;
   declare defaultValue: string | null;
   declare published: CreationOptional<boolean>;
+  declare publishId: CreationOptional<number | null>;
   declare createdAt: CreationOptional<Date>;
   declare updatedAt: CreationOptional<Date>;
   declare deletedAt: CreationOptional<Date | null>;
@@ -35,6 +41,7 @@ DicConfig.init(
     type: { type: DataTypes.ENUM(...CONFIG_VALUE_TYPES), allowNull: false },
     defaultValue: { type: DataTypes.TEXT, allowNull: true },
     published: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    publishId: { type: DataTypes.INTEGER, allowNull: true },
     createdAt: DataTypes.DATE,
     updatedAt: DataTypes.DATE,
     deletedAt: DataTypes.DATE,

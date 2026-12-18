@@ -8,6 +8,7 @@ import { AuditTrail } from '@/modules/audit-trail/audit-trail.model';
 import { VisitDetailsField } from '@/modules/visit-details/visit-details.model';
 import { FIELD_VALIDATION_SCHEMAS } from '@/modules/visit-details/visit-details.dto';
 import { adminAuth, nurseAuth } from '../../../tests/helpers/tokens';
+import { allFields, findField } from '../../../tests/helpers/fields';
 
 type Seeder = { up: (queryInterface: QueryInterface) => Promise<void> };
 type SeedField = { key: string; validation: Record<string, unknown> | null };
@@ -19,7 +20,7 @@ const fieldsSeeder: Seeder = require('../../db/seeders/20261211000201-mst-visit-
 const bundleSeeder: Seeder = require('../../db/seeders/20261211000202-dic-config-visit-details.cjs');
 const seedData: {
   VISIT_DETAILS_DEFAULTS: SeedField[];
-  toBundleVisitDetails: () => { fields: Json[] };
+  toBundleVisitDetails: () => unknown;
 } = require('../../db/seed-data/visit-details.cjs');
 /* eslint-enable @typescript-eslint/no-var-requires */
 
@@ -31,14 +32,19 @@ async function fieldId(key: string): Promise<number> {
   return row.id;
 }
 
+type Section = { key: string; label: Json; isEnabled: boolean; fields: Json[] };
+
 /** The bundle's `screens.visitDetails` entry, parsed. */
-async function visitDetails(): Promise<{ fields: Json[] }> {
+async function visitDetails(): Promise<{ sections: Section[]; parityVsAge: Json }> {
   const row = await DicConfig.findOne({ where: { key: 'screens.visitDetails' } });
   return JSON.parse(row?.value ?? 'null');
 }
 
+/** Every section's top-level fields, in order. */
+const topFields = (vd: { sections: Section[] }): Json[] => vd.sections.flatMap((s) => s.fields);
+
 async function bundleField(key: string): Promise<Json | undefined> {
-  return (await visitDetails()).fields.find((f) => f.key === key);
+  return findField(topFields(await visitDetails()), key);
 }
 
 function put(path: string, body: object, auth = adminAuth()) {
@@ -78,6 +84,47 @@ describe('seed data', () => {
   });
 });
 
+describe('dependent fields', () => {
+  type Opt = { value: string; children?: Json[] };
+  const childKeys = (field: Json | undefined, value: string): unknown[] =>
+    ((field?.options as Opt[]).find((o) => o.value === value)?.children ?? []).map((c) => c.key);
+
+  it('publishes each one under the option that reveals it, as the Phase 1 config does', async () => {
+    const fields = topFields(await visitDetails());
+    const top = (key: string) => fields.find((f) => f.key === key);
+    expect(childKeys(top('ruptureMembraneStatus'), 'Known')).toEqual(['rupturedMembranesDate', 'rupturedMembranesTime']);
+    expect(childKeys(top('riskFactors'), 'Other')).toEqual(['riskFactorsOther']);
+    expect(fields.map((f) => f.key)).not.toContain('riskFactorsOther');
+  });
+});
+
+describe('sections', () => {
+  it("publishes the config's three sections, each with its fields in order", async () => {
+    const { sections } = await visitDetails();
+    expect(sections.map((s) => [s.key, s.label, s.isEnabled])).toEqual([
+      ['admission', { en: 'Admission' }, true],
+      ['obstetricHistory', { en: 'Obstetric history' }, true],
+      ['labourDetails', { en: 'Labour details' }, true],
+    ]);
+    expect(sections.map((s) => s.fields.map((f) => f.key))).toEqual([
+      ['admissionDate', 'admissionTime', 'hospitalId', 'bedNumber', 'primaryDoctor', 'secondaryDoctor'],
+      ['lmp', 'edd', 'totalBirth', 'totalAbortion', 'gravida', 'riskFactors'],
+      ['labourOnset', 'activeLabourDate', 'activeLabourTime', 'ruptureMembraneStatus'],
+    ]);
+    expect(Object.keys(await visitDetails())).toEqual(['sections', 'parityVsAge']);
+  });
+
+  it('no longer has Hospital / Maternity; admission time cannot be in the future', async () => {
+    const all = allFields(topFields(await visitDetails())).map((f) => f.key);
+    expect(all).toHaveLength(19);
+    expect(all).not.toContain('hospitalMaternity');
+    expect(all).not.toContain('hospitalMaternityOther');
+    expect(await bundleField('admissionTime')).toMatchObject({
+      validation: { maxTime: { value: 0, unit: 'minutes' } },
+    });
+  });
+});
+
 describe('GET /api/visitDetails/all', () => {
   it('401 without a token', async () => {
     expect((await request(app).get('/api/visitDetails/all')).status).toBe(401);
@@ -86,8 +133,11 @@ describe('GET /api/visitDetails/all', () => {
   it('returns every field with its admin details', async () => {
     const res = await request(app).get('/api/visitDetails/all').set('Authorization', nurseAuth());
     expect(res.status).toBe(200);
-    expect(res.body.visitDetails.fields).toHaveLength(21);
-    expect(res.body.visitDetails.fields[2]).toMatchObject({
+    const { sections } = res.body.visitDetails;
+    expect(sections.map((s: Section) => s.key)).toEqual(['admission', 'obstetricHistory', 'labourDetails']);
+    expect(topFields(res.body.visitDetails)).toHaveLength(16);
+    expect(allFields(topFields(res.body.visitDetails))).toHaveLength(19);
+    expect(sections[1].fields[2]).toMatchObject({
       id: expect.any(Number),
       name: 'Parity',
       section: 'obstetricHistory',
@@ -113,7 +163,7 @@ describe('PUT /api/visitDetails/updateIsEnabled/:id', () => {
     expect(audit.description).toBe('Disabled "Secondary Doctor" visit details field.');
   });
 
-  it.each(['admissionDate', 'totalBirth', 'gravida', 'rupturedMembranesDate', 'hospitalMaternity', 'primaryDoctor'])(
+  it.each(['admissionDate', 'totalBirth', 'gravida', 'rupturedMembranesDate', 'labourOnset', 'primaryDoctor'])(
     '400 FIELD_LOCKED for %s',
     async (key) => {
       const res = await put(`/updateIsEnabled/${await fieldId(key)}`, { isEnabled: false });
@@ -140,6 +190,35 @@ describe('PUT /api/visitDetails/updateIsMandatory/:id', () => {
 
   it('400 FIELD_LOCKED for a locked field', async () => {
     expect((await put(`/updateIsMandatory/${await fieldId('lmp')}`, { isMandatory: false })).status).toBe(400);
+  });
+});
+
+describe('PUT /api/visitDetails/updateIsEditable/:id', () => {
+  it('publishes isEditable after isMandatory, as the config has it, and returns it to admins', async () => {
+    const fields = topFields(await visitDetails());
+    expect(allFields(fields).filter((f) => f.isEditable === false).map((f) => f.key)).toEqual(['edd', 'gravida']);
+    expect(Object.keys(fields[0]).slice(0, 6)).toEqual(['key', 'label', 'inputType', 'isEnabled', 'isMandatory', 'isEditable']);
+    const res = await request(app).get('/api/visitDetails/all').set('Authorization', adminAuth());
+    expect(res.body.visitDetails.sections[0].fields[0]).toMatchObject({ key: 'admissionDate', isEditable: true });
+  });
+
+  it('changes a locked field too, rewrites the bundle entry unpublished and audits it', async () => {
+    expect((await put(`/updateIsEditable/${await fieldId('admissionDate')}`, { isEditable: false })).status).toBe(200);
+    expect(await bundleField('admissionDate')).toMatchObject({ isEditable: false });
+    const entry = await DicConfig.findOne({ where: { key: 'screens.visitDetails' } });
+    expect(entry?.published).toBe(false);
+    const [audit] = await AuditTrail.findAll();
+    expect(audit.activityType).toBe('VISIT DETAILS FIELD EDITABLE STATUS UPDATED');
+    expect(audit.description).toBe('"Admission Date" visit details field marked as not editable.');
+  });
+
+  it('403 for a nurse; does nothing when unchanged; 404 / 400 for bad input', async () => {
+    const id = await fieldId('bedNumber');
+    expect((await put(`/updateIsEditable/${id}`, { isEditable: false }, nurseAuth())).status).toBe(403);
+    expect((await put(`/updateIsEditable/${id}`, { isEditable: true })).status).toBe(200);
+    expect(await AuditTrail.count()).toBe(0);
+    expect((await put('/updateIsEditable/9999', { isEditable: false })).status).toBe(404);
+    expect((await put(`/updateIsEditable/${id}`, { isEditable: 'no' })).status).toBe(400);
   });
 });
 
@@ -180,18 +259,9 @@ describe('PUT /api/visitDetails/updateValidation/:id', () => {
 });
 
 describe('PUT /api/visitDetails/updateSettings/:id', () => {
-  it("sets the hospital default and keeps its source", async () => {
-    expect((await put(`/updateSettings/${await fieldId('hospitalMaternity')}`, { settings: { defaultValue: 'District Hospital' } })).status).toBe(200);
-    expect(await bundleField('hospitalMaternity')).toMatchObject({ source: 'masterData', defaultValue: 'District Hospital' });
-    const [audit] = await AuditTrail.findAll();
-    expect(audit.activityType).toBe('VISIT DETAILS FIELD SETTINGS UPDATED');
-  });
-
-  it('400 for other settings or fields', async () => {
-    const hospital = await fieldId('hospitalMaternity');
-    expect((await put(`/updateSettings/${hospital}`, { settings: { source: 'freeText' } })).status).toBe(400);
-    const res = await put(`/updateSettings/${await fieldId('gravida')}`, { settings: { derivation: {} } });
-    expect(res.body.error.code).toBe('SETTINGS_NOT_CONFIGURABLE');
+  it('is gone: nothing in the visit details has a setting an admin may change', async () => {
+    const res = await put(`/updateSettings/${await fieldId('bedNumber')}`, { settings: { defaultValue: 'x' } });
+    expect(res.status).toBe(404);
   });
 });
 
@@ -246,7 +316,7 @@ describe('publish', () => {
     expect((await request(app).post('/api/config/publish').set('Authorization', adminAuth())).status).toBe(200);
     const res = await request(app).get('/api/config/getPublishedConfig');
     expect(res.status).toBe(200);
-    expect(res.body.screens.visitDetails.fields).toContainEqual(
+    expect(res.body.screens.visitDetails.sections[0].fields).toContainEqual(
       expect.objectContaining({ key: 'bedNumber', isEnabled: false }),
     );
   });

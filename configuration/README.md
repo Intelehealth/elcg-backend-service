@@ -33,6 +33,17 @@ npm run seed:undo:all     # remove all seeded data
 
 Run seeders after their migrations. Each seeder runs once (tracked in `SequelizeData`).
 
+**The Phase 1 config is the seed source.** `src/db/seed-data/phase1-config.json` is an
+unchanged copy of 'Phase 1 Config Response- Final -17-12-2026 RN.json'; the seed data takes
+every value the apps see from it (`phase1-config.cjs`) and adds only what admins see (names,
+locks, grouping). Not taken from it: `version` stays `version`, the language list comes from
+master data (Nepali included), `publishedAt` / `publishedBy` come from each publish.
+
+**One migration per table.** Each table's create migration holds all its columns; columns
+are not added by later migrations while the service is pre-release. A schema or seed change
+is therefore applied by rebuilding the database: undo every seeder and migration (or drop
+and recreate the database), then migrate and seed again, and publish once.
+
 ## Deploy
 
 `.github/workflows/configuration.yml` deploys to the revamp host on every push to
@@ -40,7 +51,9 @@ Run seeders after their migrations. Each seeder runs once (tracked in `Sequelize
 typechecks, lints and tests, builds the app image and the `migrator` image (Dockerfile
 stage: `db:migrate` then `db:seed:all`), runs the migrator on the host, then replaces the
 container and waits for `/health`. If the migrator fails, the running container is left as
-it is.
+it is. The migrator only runs migrations and seeders not yet recorded, so a deploy that
+changes an existing migration or seeder needs the database rebuilt first (see above);
+publish once afterwards.
 
 One-time host setup in `/home/ubuntu/deploy/configuration`:
 

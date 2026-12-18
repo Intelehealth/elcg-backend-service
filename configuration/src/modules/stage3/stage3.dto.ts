@@ -86,6 +86,7 @@ export const FieldIdParam = z.object({ id: z.coerce.number().int().positive() })
 
 export const UpdateIsEnabledSchema = z.object({ isEnabled: z.boolean() });
 export const UpdateIsMandatorySchema = z.object({ isMandatory: z.boolean() });
+export const UpdateIsEditableSchema = z.object({ isEditable: z.boolean() });
 export const UpdateLabelSchema = z.object({ label: LabelSchema });
 
 export type FieldValidation = Record<string, unknown>;
@@ -101,6 +102,7 @@ export type Stage3FieldItem = {
   inputType: string;
   isEnabled: boolean;
   isMandatory: boolean;
+  isEditable: boolean;
   validation?: FieldValidation;
   options?: FieldOption[];
 } & FieldSettings;
@@ -113,6 +115,9 @@ export type Stage3AdminField = Stage3FieldItem & {
   isMandatoryLocked: boolean;
   followsParent: boolean;
   optionRule: OptionRule | null;
+  /** The field that reveals this one and its option value; null at top level. */
+  parentKey: string | null;
+  parentValue: string | null;
   platform: string | null;
   createdAt: Date;
   updatedAt: Date;

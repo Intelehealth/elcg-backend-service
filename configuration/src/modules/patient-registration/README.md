@@ -30,15 +30,16 @@ as in IH.
   "registration": {
     "sections": [
       { "key": "personal", "label": { "en": "Personal" }, "isEnabled": true, "fields": [
-        { "key": "dateOfBirth", "label": { "en": "Date of birth" }, "inputType": "Date picker",
+        { "key": "dateOfBirth", "label": { "en": "Date of birth" }, "inputType": "Date",
           "isEnabled": true, "isMandatory": true, "isEditable": true,
-          "validation": { "maxDate": { "value": -13, "unit": "years" }, "belowMinAge": "softWarning" },
-          "captureMode": "dob" }
+          "validation": { "maxDate": { "value": -13, "unit": "years" }, "belowMinAge": "block" },
+          "captureMode": "dobOrAge", "derivedFrom": "age" }
       ] },
       { "key": "address", "label": { "en": "Address" }, "isEnabled": true,
         "addressHierarchy": { "levels": [
-          { "key": "country", "label": { "en": "Country" }, "inputType": "Dropdown", "isEnabled": true,
-            "isMandatory": true, "source": "masterData", "defaultValue": "India", "hideWhenSingleOption": false }
+          { "key": "country", "label": { "en": "Country" }, "inputType": "Option", "isEnabled": true,
+            "isMandatory": true, "isEditable": false, "multiSelect": false, "source": "masterData",
+            "defaultValue": "India", "hideWhenSingleOption": false }
         ] },
         "fields": [ … ] }
     ]
@@ -46,34 +47,38 @@ as in IH.
 }
 ```
 
-A field has `key`, `label`, `inputType`, `isEnabled`, `isMandatory`, then where they apply
-`isEditable`, `validation` and `options`, then its settings (`captureMode`, `derivedFrom`,
-`source`, `defaultValue`, `hideWhenSingleOption`). Gender and the address hierarchy levels
-have no `isEditable`.
+A field has `key`, `label`, `inputType`, `isEnabled`, `isMandatory`, `isEditable`, then
+where they apply `validation` and `options`, then its settings (`multiSelect`,
+`captureMode`, `derivedFrom`, `source`, `defaultValue`, `hideWhenSingleOption`). Every
+published value is the Phase 1 config's ('Phase 1 Config Response- Final -17-12-2026
+RN.json', kept as `src/db/seed-data/phase1-config.json`). Gender and the address hierarchy
+levels publish a fixed `isEditable` that admins cannot change (`400 EDITABLE_NOT_APPLICABLE`).
 
 ## Fields
 
-Seeded from `src/db/seed-data/patient-registration.cjs`, in this order.
+Seeded from `src/db/seed-data/patient-registration.cjs`, in this order. The apps render the
+fields in `sortOrder` (seed order), not by id, so a field added later can still come first.
 
 | Section | Key | Label | Input | Mandatory | Locked | Validation / settings |
 |---|---|---|---|---|---|---|
-| personal | `firstName` | First Name | Text | yes | **yes** | `pattern` null, min 1 (fixed) |
-| | `middleName` | Middle Name | Text | | | min 1 (fixed) |
-| | `lastName` | Last Name | Text | yes | | `pattern` null, min 1 (fixed) |
-| | `gender` | Gender | Radio buttons | yes | **yes** | options Female (on), Male (off) |
-| | `dateOfBirth` | Date of birth | Date picker | yes | **yes** | 13 years ago at the latest, `softWarning`; `captureMode` dob |
-| | `age` | Age (years) | Number | yes | **yes** | 13–99, `softWarning`; `derivedFrom` dateOfBirth |
+| personal | `profilePhoto` | Profile photo | Photo | | | none |
+| | `firstName` | First Name | Text | yes | **yes** | `pattern` `^[A-Za-z ]+$`, min 1 (fixed) |
+| | `middleName` | Middle Name | Text | | | min 1, `pattern` `^[A-Za-z ]+$` (fixed) |
+| | `lastName` | Last Name | Text | yes | | `pattern` `^[A-Za-z ]+$`, min 1 (fixed) |
+| | `gender` | Gender | Option | yes | **yes** | option Female only, `defaultValue` Female, not editable |
+| | `dateOfBirth` | Date of birth | Date | yes | **yes** | 13 years ago at the latest, `block`; `captureMode` dobOrAge, `derivedFrom` age |
+| | `age` | Age (years) | Number | yes | **yes** | 13–99, `block`; `derivedFrom` dateOfBirth |
 | | `mobileNumber` | Mobile No. | Number | | | 10–10, `pattern` null, `+91` |
 | | `alternateMobileNumber` | Alternate Mobile No. | Number | | | follows Mobile |
-| address (levels) | `country` | Country | Dropdown | yes | | `source` masterData, `defaultValue` India |
-| | `province` | Province/State | Dropdown | yes | | `source` masterData |
-| | `district` | District | Dropdown | yes | | `source` masterData |
-| address | `villageTownCity` | Village / Town / City | Text | yes | | `pattern` null, min 1 (fixed); `source` freeText |
+| address (levels) | `country` | Country | Option | yes | | `source` masterData, `defaultValue` India, not editable |
+| | `state` | Province/State | Option | yes | | `source` masterData (key was `province`) |
+| | `district` | District | Option | yes | | `source` masterData |
+| address | `villageTownCity` | Village / Town / City | Text | yes | | `pattern` `^\p{L}[\p{L}\p{M} '-]*$`, min 1 (fixed); `source` freeText |
 | | `addressLine1`, `addressLine2` | Address Line 1, 2 | Text | | | min 1 (fixed) |
 | | `postalCode` | Postal code | Number | | | 6–6, `pattern` null |
 
-Every field with the setting is editable. Sections: `personal` (locked) and `address`;
-no endpoint changes them yet.
+Every field is editable apart from gender and country. Sections: `personal` (locked) and
+`address`; no endpoint changes them yet.
 
 ## Validation
 
@@ -89,13 +94,11 @@ configurability matrix lists can be changed; anything else is a `400`.
 
 - **Date of birth and Age share the minimum age**: changing Date of birth's
   `maxDate.value` sets Age's `min` (and the reverse). It must stay below Age's `max`.
-- **`belowMinAge` is always `softWarning`** and `unit` always `years`: Phase 1 has no
-  hard block ("Fix First" 4). Both may be left out.
-- **`pattern`** is a regex the value must match, or null for none. It is fixed in Phase 1
-  (regex configuration is Phase 2): it may be left out or sent as null, nothing else.
-  Every field has `pattern` null, as the Phase 1 JSON does, so text fields accept any
-  script, spaces and punctuation, as the app does today. That settles the matrix's "Fix
-  First" 1–3 without a rule.
+- **`belowMinAge`** is `block` (the Phase 1 config's) or `softWarning`, shared by Date of
+  birth and Age; left out, the current value stays. `unit` is always `years`.
+- **`pattern`** is a regex the value must match, or null for none. On the configurable
+  fields (mobile, postal code) it is null and may only be sent as null (regex
+  configuration is Phase 2). Names and the village have the config's fixed patterns.
 - **A `Number` input takes digits only.** The input type says so; there is no separate
   setting.
 - **Names, village and address lines are fixed** (`400 VALIDATION_NOT_CONFIGURABLE`).
@@ -109,7 +112,7 @@ configurability matrix lists can be changed; anything else is a `400`.
 
 | Field | Body `settings` |
 |---|---|
-| Date of birth | `{ captureMode }`: `dob`, `age` or `either` |
+| Date of birth | `{ captureMode }`: `dob`, `age` or `dobOrAge` |
 | Country | `{ defaultValue?, hideWhenSingleOption? }` (at least one) |
 
 ## Labels
@@ -138,9 +141,10 @@ otherwise `400 LABEL_LANGUAGE_NOT_SUPPORTED`. Each label is at most 100 characte
   other: [] }` with `name`, `key`, the flags and `validations`.
 - **camelCase everywhere**: properties and keys (`mobileNumber`, `villageTownCity`;
   IH `p_phone_number`, `a_village_town_city`). Audit activity types are IH's.
-- **No `Other` section**, no profile photo, and no `patient_reg_address` /
-  `patient_reg_other` flags: eZazi registers Personal and Address only.
-- **New**: `alternateMobileNumber`, `label` per language, `updateLabel`, `updateSettings`.
+- **No `Other` section**, and no `patient_reg_address` / `patient_reg_other` flags: eZazi
+  registers Personal and Address only.
+- **New**: `profilePhoto` (not in the Phase 1 JSON either: from the admin design, the first
+  Personal row; optional, no validation or settings), `alternateMobileNumber`, `label` per language, `updateLabel`, `updateSettings`.
   `updateValidation` is IH's `updateValidations`, taking `{ validation }`.
 - **Validation is checked** against each field's settings and guardrails. IH stored any
   object.
@@ -157,4 +161,5 @@ otherwise `400 LABEL_LANGUAGE_NOT_SUPPORTED`. Each label is at most 100 characte
 - `patient-registration.controller.ts` / `patient-registration.routes.ts`: HTTP layer
 - `patient-registration.model.ts`: `mst_patient_registration_section`, `mst_patient_registration`
 - `src/db/migrations/20261209000001-create-mst-patient-registration.cjs`
-- `src/db/seed-data/patient-registration.cjs` and its two seeders (sections and fields, bundle entry)
+- `src/db/seed-data/patient-registration.cjs` and its two seeders (sections and fields, bundle entry);
+  values from `src/db/seed-data/phase1-config.json`

@@ -1,385 +1,218 @@
 'use strict';
 
+const {
+  PHASE1_CONFIG,
+  flattenFields,
+  nestChildren,
+  sectionSettings,
+} = require('./phase1-config.cjs');
+
 /**
- * Default Stage 4 (early postpartum monitoring) form: the 2 sections and 29 fields of
- * 'Config response revamp - phase1 (latest).json' (`screens.stage4`), with its keys,
- * labels, input types, validation, alerts and options unchanged. Keys repeat across the
- * two sections (`respiratoryRate`, `temperature`, …); a key is unique within its section.
+ * Default Stage 4 (early postpartum monitoring) form: the sections and fields of the Phase 1
+ * config (`screens.stage4` in `phase1-config.json`), dependent fields included, with every
+ * published value unchanged. Keys repeat across the two sections (`respiratoryRate`,
+ * `temperature`, …); a field is unique by section and key. Temperatures are stored in °F,
+ * as the config gives them, and published in the deployment's unit.
  *
- * Not published: `name` (the English name admins see, with the section in brackets) and
- * the configurability matrix's locks ("3 Stage 3 & 4", sections 4 and 5): no field is
- * locked (`isLocked`, `isMandatoryLocked` default to false); `followsParent` fields are shown / required only when the parent answer asks for
- * it, so neither can be set on its own.
+ * Not published, per field (keyed `section.key`): `name` (the English name admins see, with
+ * the section in brackets) and the configurability matrix's locks: no field is locked;
+ * `followsParent` fields are shown / required only when the parent answer asks for it, so
+ * neither can be set on its own.
  */
-
-/** A Yes / No radio, stored as `Y` / `N`; `alertOn` is the answer that raises an alert. */
-const yesNo = (alertOn) =>
-  [
-    { value: 'Y', label: { en: 'Yes' } },
-    { value: 'N', label: { en: 'No' } },
-  ].map((o) => ({ ...o, isEnabled: true, ...(o.value === alertOn ? { isAlert: true } : {}) }));
-
-/** Options whose stored value is their English label, all shown. */
-const opts = (values) => values.map((value) => ({ value, label: { en: value }, isEnabled: true }));
-
-const STAGE4_SECTIONS = [
-  {
-    key: 'womanMonitoring',
-    label: { en: 'Early postpartum: woman' },
-    isEnabled: true,
-    settings: null,
-  },
-  {
-    key: 'newbornMonitoring',
-    label: { en: 'Early postpartum: newborn' },
-    isEnabled: true,
-    settings: null,
-  },
-];
-
-const STAGE4_DEFAULTS = [
-  {
-    key: 'pulse',
+const ADMIN = {
+  'womanMonitoring.pulse': {
     name: 'Pulse (woman)',
-    section: 'womanMonitoring',
-    label: { en: 'Pulse' },
-    inputType: 'Integer',
-    isEnabled: true,
-    isMandatory: true,
+    isLocked: false,
+    isMandatoryLocked: false,
     followsParent: false,
-    validation: { min: 30, max: 250, unit: 'bpm' },
-    settings: { alert: { below: 60, atOrAbove: 120 } },
   },
-  {
-    key: 'systolicBp',
+  'womanMonitoring.systolicBp': {
     name: 'Systolic BP (woman)',
-    section: 'womanMonitoring',
-    label: { en: 'Systolic BP' },
-    inputType: 'Integer',
-    isEnabled: true,
-    isMandatory: true,
+    isLocked: false,
+    isMandatoryLocked: false,
     followsParent: false,
-    validation: { min: 30, max: 300, unit: 'mmHg' },
-    settings: { alert: { below: 80, atOrAbove: 140 } },
   },
-  {
-    key: 'diastolicBp',
+  'womanMonitoring.diastolicBp': {
     name: 'Diastolic BP (woman)',
-    section: 'womanMonitoring',
-    label: { en: 'Diastolic BP' },
-    inputType: 'Integer',
-    isEnabled: true,
-    isMandatory: true,
+    isLocked: false,
+    isMandatoryLocked: false,
     followsParent: false,
-    validation: { min: 20, max: 180, unit: 'mmHg' },
-    settings: { alert: { atOrAbove: 90 } },
   },
-  {
-    key: 'temperature',
+  'womanMonitoring.temperature': {
     name: 'Temperature (woman)',
-    section: 'womanMonitoring',
-    label: { en: 'Temperature' },
-    inputType: 'Decimal (°F)',
-    isEnabled: true,
-    isMandatory: true,
+    isLocked: false,
+    isMandatoryLocked: false,
     followsParent: false,
-    validation: { min: 89.6, max: 109.0, unit: 'degF', decimals: 1 },
-    settings: { alert: { below: 95, atOrAbove: 99.5 } },
   },
-  {
-    key: 'respiratoryRate',
+  'womanMonitoring.respiratoryRate': {
     name: 'Respiratory rate (per min) (woman)',
-    section: 'womanMonitoring',
-    label: { en: 'Respiratory rate (per min)' },
-    inputType: 'Integer',
-    isEnabled: true,
-    isMandatory: true,
+    isLocked: false,
+    isMandatoryLocked: false,
     followsParent: false,
-    validation: { min: 10, max: 80, unit: 'perMin' },
-    settings: { alert: { above: 30 } },
   },
-  {
-    key: 'bloodLoss',
+  'womanMonitoring.bloodLoss': {
     name: 'Blood loss (ml) (woman)',
-    section: 'womanMonitoring',
-    label: { en: 'Blood loss (ml)' },
-    inputType: 'Integer',
-    isEnabled: true,
-    isMandatory: true,
+    isLocked: false,
+    isMandatoryLocked: false,
     followsParent: false,
-    validation: { min: 0, max: 3000, unit: 'mL' },
-    settings: { alert: { atOrAbove: 500 } },
   },
-  {
-    key: 'uterusContracted',
+  'womanMonitoring.uterusContracted': {
     name: 'Uterus contracted (woman)',
-    section: 'womanMonitoring',
-    label: { en: 'Uterus contracted' },
-    inputType: 'Radio buttons',
-    isEnabled: true,
-    isMandatory: true,
+    isLocked: false,
+    isMandatoryLocked: false,
     followsParent: false,
-    options: yesNo('N'),
   },
-  {
-    key: 'urinePassedIn2Hours',
+  'womanMonitoring.urinePassedIn2Hours': {
     name: 'Urine passed in 2 hours (woman)',
-    section: 'womanMonitoring',
-    label: { en: 'Urine passed in 2 hours' },
-    inputType: 'Radio buttons',
-    isEnabled: true,
-    isMandatory: true,
+    isLocked: false,
+    isMandatoryLocked: false,
     followsParent: false,
-    options: yesNo('N'),
   },
-  {
-    key: 'hematoma',
+  'womanMonitoring.hematoma': {
     name: 'Hematoma (woman)',
-    section: 'womanMonitoring',
-    label: { en: 'Hematoma' },
-    inputType: 'Radio buttons',
-    isEnabled: true,
-    isMandatory: true,
+    isLocked: false,
+    isMandatoryLocked: false,
     followsParent: false,
-    options: yesNo('Y'),
   },
-  {
-    key: 'complicationSigns',
+  'womanMonitoring.complicationSigns': {
     name: 'Any signs of complications (woman)',
-    section: 'womanMonitoring',
-    label: { en: 'Any signs of complications' },
-    inputType: 'Radio buttons',
-    isEnabled: true,
-    isMandatory: true,
+    isLocked: false,
+    isMandatoryLocked: false,
     followsParent: false,
-    options: yesNo('Y'),
   },
-  {
-    key: 'complicationSignsType',
+  'womanMonitoring.complicationSignsType': {
     name: 'Any signs of complications: specify (woman)',
-    section: 'womanMonitoring',
-    label: { en: 'Any signs of complications: specify' },
-    inputType: 'Dropdown',
-    isEnabled: true,
-    isMandatory: true,
+    isLocked: false,
+    isMandatoryLocked: false,
     followsParent: true,
-    settings: { multiSelect: true },
-    options: opts([
-      'Vaginal bleeding (≥300 ml)',
-      'Fever (Temp ≥99.5 °F)',
-      'High blood pressure',
-      'Moderate pallor',
-      'Severe pallor',
-      'Other',
-    ]),
   },
-  {
-    key: 'complicationSignsOther',
+  'womanMonitoring.complicationSignsOther': {
     name: 'Any signs of complications: Other (woman)',
-    section: 'womanMonitoring',
-    label: { en: 'Any signs of complications: Other' },
-    inputType: 'Text',
-    isEnabled: true,
-    isMandatory: true,
+    isLocked: false,
+    isMandatoryLocked: false,
     followsParent: true,
-    validation: { minLength: 1 },
   },
-  {
-    key: 'assessment',
+  'womanMonitoring.assessment': {
     name: 'Assessment (woman)',
-    section: 'womanMonitoring',
-    label: { en: 'Assessment' },
-    inputType: 'Text',
-    isEnabled: true,
-    isMandatory: true,
+    isLocked: false,
+    isMandatoryLocked: false,
     followsParent: false,
   },
-  {
-    key: 'plan',
+  'womanMonitoring.plan': {
     name: 'Plan (woman)',
-    section: 'womanMonitoring',
-    label: { en: 'Plan' },
-    inputType: 'Text',
-    isEnabled: true,
-    isMandatory: true,
+    isLocked: false,
+    isMandatoryLocked: false,
     followsParent: false,
   },
-  {
-    key: 'grunting',
+  'newbornMonitoring.grunting': {
     name: 'Grunting (newborn)',
-    section: 'newbornMonitoring',
-    label: { en: 'Grunting' },
-    inputType: 'Radio buttons',
-    isEnabled: true,
-    isMandatory: true,
+    isLocked: false,
+    isMandatoryLocked: false,
     followsParent: false,
-    options: yesNo('Y'),
   },
-  {
-    key: 'chestIndrawing',
+  'newbornMonitoring.chestIndrawing': {
     name: 'Chest indrawing (newborn)',
-    section: 'newbornMonitoring',
-    label: { en: 'Chest indrawing' },
-    inputType: 'Radio buttons',
-    isEnabled: true,
-    isMandatory: true,
+    isLocked: false,
+    isMandatoryLocked: false,
     followsParent: false,
-    options: yesNo('Y'),
   },
-  {
-    key: 'fastBreathing',
+  'newbornMonitoring.fastBreathing': {
     name: 'Fast breathing (newborn)',
-    section: 'newbornMonitoring',
-    label: { en: 'Fast breathing' },
-    inputType: 'Radio buttons',
-    isEnabled: true,
-    isMandatory: true,
+    isLocked: false,
+    isMandatoryLocked: false,
     followsParent: false,
-    options: yesNo('Y'),
   },
-  {
-    key: 'respiratoryRate',
+  'newbornMonitoring.respiratoryRate': {
     name: 'Respiratory rate (per min) (newborn)',
-    section: 'newbornMonitoring',
-    label: { en: 'Respiratory rate (per min)' },
-    inputType: 'Integer',
-    isEnabled: true,
-    isMandatory: true,
+    isLocked: false,
+    isMandatoryLocked: false,
     followsParent: false,
-    validation: { min: 10, max: 98, unit: 'perMin' },
-    settings: { alert: { above: 60 } },
   },
-  {
-    key: 'spo2',
+  'newbornMonitoring.spo2': {
     name: 'SpO2 (%) (newborn)',
-    section: 'newbornMonitoring',
-    label: { en: 'SpO2 (%)' },
-    inputType: 'Integer',
-    isEnabled: true,
-    isMandatory: true,
+    isLocked: false,
+    isMandatoryLocked: false,
     followsParent: false,
-    validation: { min: 30, max: 100, unit: 'percent' },
-    settings: { alert: { below: 92 } },
   },
-  {
-    key: 'feetWarm',
+  'newbornMonitoring.feetWarm': {
     name: 'Feet (warm) (newborn)',
-    section: 'newbornMonitoring',
-    label: { en: 'Feet (warm)' },
-    inputType: 'Radio buttons',
-    isEnabled: true,
-    isMandatory: true,
+    isLocked: false,
+    isMandatoryLocked: false,
     followsParent: false,
-    options: yesNo('N'),
   },
-  {
-    key: 'temperature',
+  'newbornMonitoring.temperature': {
     name: 'Temperature (newborn)',
-    section: 'newbornMonitoring',
-    label: { en: 'Temperature' },
-    inputType: 'Decimal (°F)',
-    isEnabled: true,
-    isMandatory: true,
+    isLocked: false,
+    isMandatoryLocked: false,
     followsParent: false,
-    validation: { min: 89.6, max: 109.0, unit: 'degF', decimals: 1 },
-    settings: { alert: { below: 97.7, above: 99.5 } },
   },
-  {
-    key: 'skinCyanosed',
+  'newbornMonitoring.skinCyanosed': {
     name: 'Colour of the skin (cyanosed) (newborn)',
-    section: 'newbornMonitoring',
-    label: { en: 'Colour of the skin (cyanosed)' },
-    inputType: 'Radio buttons',
-    isEnabled: true,
-    isMandatory: true,
+    isLocked: false,
+    isMandatoryLocked: false,
     followsParent: false,
-    options: yesNo('Y'),
   },
-  {
-    key: 'umbilicalCordOozing',
+  'newbornMonitoring.umbilicalCordOozing': {
     name: 'Umbilical cord oozing (newborn)',
-    section: 'newbornMonitoring',
-    label: { en: 'Umbilical cord oozing' },
-    inputType: 'Radio buttons',
-    isEnabled: true,
-    isMandatory: true,
+    isLocked: false,
+    isMandatoryLocked: false,
     followsParent: false,
-    options: yesNo('Y'),
   },
-  {
-    key: 'sucklingFeeding',
+  'newbornMonitoring.sucklingFeeding': {
     name: 'Suckling & feeding (newborn)',
-    section: 'newbornMonitoring',
-    label: { en: 'Suckling & feeding' },
-    inputType: 'Dropdown',
-    isEnabled: true,
-    isMandatory: true,
+    isLocked: false,
+    isMandatoryLocked: false,
     followsParent: false,
-    options: yesNo('N'),
   },
-  {
-    key: 'complicationSigns',
+  'newbornMonitoring.complicationSigns': {
     name: 'Any signs of complications (newborn)',
-    section: 'newbornMonitoring',
-    label: { en: 'Any signs of complications' },
-    inputType: 'Radio buttons',
-    isEnabled: true,
-    isMandatory: true,
+    isLocked: false,
+    isMandatoryLocked: false,
     followsParent: false,
-    options: yesNo('Y'),
   },
-  {
-    key: 'complicationSignsType',
+  'newbornMonitoring.complicationSignsType': {
     name: 'Any signs of complications: specify (newborn)',
-    section: 'newbornMonitoring',
-    label: { en: 'Any signs of complications: specify' },
-    inputType: 'Dropdown',
-    isEnabled: true,
-    isMandatory: true,
+    isLocked: false,
+    isMandatoryLocked: false,
     followsParent: true,
-    settings: { multiSelect: true },
-    options: opts(['Respiratory distress', 'Hypothermia', 'Sepsis', 'Poor feeding', 'Other']),
   },
-  {
-    key: 'complicationSignsOther',
+  'newbornMonitoring.complicationSignsOther': {
     name: 'Any signs of complications: Other (newborn)',
-    section: 'newbornMonitoring',
-    label: { en: 'Any signs of complications: Other' },
-    inputType: 'Text',
-    isEnabled: true,
-    isMandatory: true,
+    isLocked: false,
+    isMandatoryLocked: false,
     followsParent: true,
-    validation: { minLength: 1 },
   },
-  {
-    key: 'assessment',
+  'newbornMonitoring.assessment': {
     name: 'Assessment (newborn)',
-    section: 'newbornMonitoring',
-    label: { en: 'Assessment' },
-    inputType: 'Text',
-    isEnabled: true,
-    isMandatory: true,
+    isLocked: false,
+    isMandatoryLocked: false,
     followsParent: false,
   },
-  {
-    key: 'plan',
+  'newbornMonitoring.plan': {
     name: 'Plan (newborn)',
-    section: 'newbornMonitoring',
-    label: { en: 'Plan' },
-    inputType: 'Text',
-    isEnabled: true,
-    isMandatory: true,
+    isLocked: false,
+    isMandatoryLocked: false,
     followsParent: false,
   },
-].map((field) => ({
-  validation: null,
-  settings: null,
-  options: null,
-  isLocked: false,
-  isMandatoryLocked: false,
-  ...field,
-  platform: 'Mobile',
+};
+
+const STAGE4 = PHASE1_CONFIG.screens.stage4;
+
+const STAGE4_SECTIONS = STAGE4.sections.map((s) => ({
+  key: s.key,
+  label: s.label,
+  isEnabled: s.isEnabled,
+  settings: sectionSettings(s),
 }));
+
+const STAGE4_DEFAULTS = STAGE4.sections.flatMap((section) =>
+  flattenFields(section.fields).map((field) => ({
+    ...field,
+    ...ADMIN[`${section.key}.${field.key}`],
+    section: section.key,
+    platform: 'Mobile',
+  })),
+);
 
 /** One field as published, built the way the service builds it. */
 function toField(f) {
@@ -389,6 +222,7 @@ function toField(f) {
     inputType: f.inputType,
     isEnabled: f.isEnabled,
     isMandatory: f.isMandatory,
+    isEditable: f.isEditable,
   };
   if (f.validation) out.validation = f.validation;
   Object.assign(out, f.settings || {});
@@ -396,7 +230,10 @@ function toField(f) {
   return out;
 }
 
-/** The bundle's `screens.stage4` entry, built the way the service builds it. */
+/**
+ * The bundle's `screens.stage4` entry, built the way the service builds it (in °F, the
+ * default unit): dependent fields under the option that reveals them.
+ */
 function toBundleStage4() {
   return {
     sections: STAGE4_SECTIONS.map((s) => ({
@@ -404,7 +241,9 @@ function toBundleStage4() {
       label: s.label,
       isEnabled: s.isEnabled,
       ...(s.settings || {}),
-      fields: STAGE4_DEFAULTS.filter((f) => f.section === s.key).map(toField),
+      fields: nestChildren(
+        STAGE4_DEFAULTS.filter((f) => f.section === s.key).map((f) => ({ ...f, item: toField(f) })),
+      ),
     })),
   };
 }

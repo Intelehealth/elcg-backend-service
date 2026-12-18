@@ -7,6 +7,7 @@ import { DicConfig } from '@/modules/config/config.model';
 import { AuditTrail } from '@/modules/audit-trail/audit-trail.model';
 import { Stage3Field } from '@/modules/stage3/stage3.model';
 import { adminAuth, nurseAuth } from '../../../tests/helpers/tokens';
+import { allFields, findField } from '../../../tests/helpers/fields';
 
 type Seeder = { up: (queryInterface: QueryInterface) => Promise<void> };
 type Json = Record<string, unknown>;
@@ -36,7 +37,10 @@ async function stage3(): Promise<{ sections: Section[] }> {
 }
 
 async function bundleField(key: string): Promise<Json | undefined> {
-  return (await stage3()).sections.flatMap((s) => s.fields).find((f) => f.key === key);
+  return findField(
+    (await stage3()).sections.flatMap((s) => s.fields),
+    key,
+  );
 }
 
 async function options(key: string): Promise<Option[]> {
@@ -74,12 +78,55 @@ describe('seed data', () => {
   it('has the three sections, newborn details repeating once', async () => {
     const { sections } = await stage3();
     expect(sections.map((s) => [s.key, s.fields.length])).toEqual([
-      ['deliveryDetails', 6],
-      ['placentaAndMembranes', 7],
-      ['newbornDetails', 13],
+      ['deliveryDetails', 4],
+      ['placentaAndMembranes', 5],
+      ['newbornDetails', 10],
     ]);
     expect(Object.keys(sections[2])).toEqual(['key', 'label', 'isEnabled', 'repeat', 'fields']);
     expect(sections[2].repeat).toEqual({ maxCount: 1 });
+  });
+});
+
+describe('dependent fields', () => {
+  type Opt = { value: string; children?: Json[] };
+  const childKeys = (field: Json | undefined, value: string): unknown[] =>
+    ((field?.options as Opt[]).find((o) => o.value === value)?.children ?? []).map((c) => c.key);
+
+  it('publishes each one under the option that reveals it, as the Phase 1 config does', async () => {
+    const { sections } = await stage3();
+    const top = (key: string) => sections.flatMap((s) => s.fields).find((f) => f.key === key);
+    expect(childKeys(top('modeOfDelivery'), 'Other')).toEqual(['modeOfDeliveryOther']);
+    expect(childKeys(top('perinealTear'), 'Yes')).toEqual(['perinealTearDegree']);
+    expect(childKeys(top('placentaCordAbnormality'), 'Yes')).toEqual([
+      'placentaCordAbnormalityDetails',
+    ]);
+    expect(childKeys(top('amtslMedications'), 'Other')).toEqual(['amtslMedicationsOther']);
+    expect(childKeys(top('typeOfBirth'), 'Stillbirth')).toEqual(['typeOfStillbirth']);
+    expect(childKeys(top('typeOfBirth'), 'Live Birth')).toEqual([]);
+    expect(childKeys(top('congenitalAnomalies'), 'Yes')).toEqual(['congenitalAnomalyType']);
+    expect(childKeys(await bundleField('congenitalAnomalyType'), 'Other')).toEqual([
+      'congenitalAnomalyOther',
+    ]);
+    expect(top('congenitalAnomalyOther')).toBeUndefined();
+    expect(top('apgar1')).toMatchObject({ appliesTo: ['Live Birth'] });
+  });
+
+  it('a change to a nested field shows in the published tree', async () => {
+    const label = { en: 'Other mode (specify)' };
+    expect(
+      (await put(`/updateLabel/${await fieldId('modeOfDeliveryOther')}`, { label })).status,
+    ).toBe(200);
+    expect(await bundleField('modeOfDeliveryOther')).toMatchObject({ label });
+  });
+
+  it('a parent option change keeps its children', async () => {
+    const id = await fieldId('amtslMedications');
+    await put(`/updateOption/${id}`, { value: 'Other', label: { en: 'Other medicine' } });
+    const other = ((await bundleField('amtslMedications'))?.options as Opt[]).find(
+      (o) => o.value === 'Other',
+    );
+    expect(other).toMatchObject({ label: { en: 'Other medicine' } });
+    expect(other?.children?.map((c) => c.key)).toEqual(['amtslMedicationsOther']);
   });
 });
 
@@ -91,7 +138,7 @@ describe('GET /api/stage3/all', () => {
   it('returns every field with its locks and option rule', async () => {
     const res = await request(app).get('/api/stage3/all').set('Authorization', nurseAuth());
     expect(res.status).toBe(200);
-    const fields: Json[] = res.body.stage3.sections.flatMap((s: Section) => s.fields);
+    const fields = allFields(res.body.stage3.sections.flatMap((s: Section) => s.fields));
     expect(fields).toHaveLength(26);
     expect(fields.find((f) => f.key === 'gestation')).toMatchObject({
       id: expect.any(Number),
@@ -107,6 +154,12 @@ describe('GET /api/stage3/all', () => {
     expect(fields.find((f) => f.key === 'modeOfDeliveryOther')).toMatchObject({
       followsParent: true,
       optionRule: null,
+      parentKey: 'modeOfDelivery',
+      parentValue: 'Other',
+    });
+    expect(fields.find((f) => f.key === 'gestation')).toMatchObject({
+      parentKey: null,
+      parentValue: null,
     });
   });
 });
@@ -161,8 +214,8 @@ describe('PUT /api/stage3/updateIsEnabled/:id', () => {
 });
 
 describe('PUT /api/stage3/updateIsMandatory/:id', () => {
-  it('placenta delivery time is seeded optional; type of stillbirth optional and locked', async () => {
-    expect(await bundleField('placentaDeliveryTime')).toMatchObject({ isMandatory: false });
+  it('placenta delivery time is seeded mandatory; type of stillbirth optional and locked', async () => {
+    expect(await bundleField('placentaDeliveryTime')).toMatchObject({ isMandatory: true });
     expect(await bundleField('typeOfStillbirth')).toMatchObject({ isMandatory: false });
   });
 
@@ -170,7 +223,7 @@ describe('PUT /api/stage3/updateIsMandatory/:id', () => {
     expect(
       (
         await put(`/updateIsMandatory/${await fieldId('placentaDeliveryTime')}`, {
-          isMandatory: true,
+          isMandatory: false,
         })
       ).status,
     ).toBe(200);
@@ -195,6 +248,52 @@ describe('PUT /api/stage3/updateIsMandatory/:id', () => {
       isMandatory: false,
     });
     expect(child.body.error.code).toBe('FIELD_FOLLOWS_PARENT');
+  });
+});
+
+describe('PUT /api/stage3/updateIsEditable/:id', () => {
+  it('publishes isEditable after isMandatory, every field editable', async () => {
+    const fields = allFields((await stage3()).sections.flatMap((s) => s.fields));
+    expect(fields.every((f) => f.isEditable === true)).toBe(true);
+    expect(Object.keys(fields[0]).slice(0, 6)).toEqual([
+      'key',
+      'label',
+      'inputType',
+      'isEnabled',
+      'isMandatory',
+      'isEditable',
+    ]);
+  });
+
+  it('changes a locked field too, rewrites the bundle entry unpublished and audits it', async () => {
+    expect(
+      (await put(`/updateIsEditable/${await fieldId('typeOfBirth')}`, { isEditable: false }))
+        .status,
+    ).toBe(200);
+    expect(await bundleField('typeOfBirth')).toMatchObject({ isEditable: false });
+    const entry = await DicConfig.findOne({ where: { key: 'screens.stage3' } });
+    expect(entry?.published).toBe(false);
+    const [audit] = await AuditTrail.findAll();
+    expect(audit.activityType).toBe('STAGE 3 FIELD EDITABLE STATUS UPDATED');
+    expect(audit.description).toBe('"Type of birth" stage 3 field marked as not editable.');
+  });
+
+  it('400 FIELD_FOLLOWS_PARENT for a follows-parent field', async () => {
+    const res = await put(`/updateIsEditable/${await fieldId('congenitalAnomalyOther')}`, {
+      isEditable: false,
+    });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('FIELD_FOLLOWS_PARENT');
+  });
+
+  it('403 for a nurse; does nothing when unchanged; 404 for an unknown id', async () => {
+    const id = await fieldId('resuscitation');
+    expect((await put(`/updateIsEditable/${id}`, { isEditable: false }, nurseAuth())).status).toBe(
+      403,
+    );
+    expect((await put(`/updateIsEditable/${id}`, { isEditable: true })).status).toBe(200);
+    expect(await AuditTrail.count()).toBe(0);
+    expect((await put('/updateIsEditable/9999', { isEditable: false })).status).toBe(404);
   });
 });
 
@@ -238,11 +337,9 @@ describe('options', () => {
     expect(
       (await put(`/updateOption/${id}`, { value: 'Yes', label: { en: 'Yes', hi: 'हाँ' } })).status,
     ).toBe(200);
-    expect((await options('perinealTear'))[0]).toEqual({
-      value: 'Yes',
-      label: { en: 'Yes', hi: 'हाँ' },
-      isEnabled: true,
-    });
+    const yes = (await options('perinealTear'))[0] as Option & { children: Json[] };
+    expect(yes).toMatchObject({ value: 'Yes', label: { en: 'Yes', hi: 'हाँ' }, isEnabled: true });
+    expect(yes.children.map((child) => child.key)).toEqual(['perinealTearDegree']);
     const res = await put(`/updateOption/${id}`, { value: 'No', isEnabled: false });
     expect(res.status).toBe(400);
     expect(res.body.error.code).toBe('OPTION_HIDE_NOT_ALLOWED');

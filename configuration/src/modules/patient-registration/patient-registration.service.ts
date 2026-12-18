@@ -16,6 +16,7 @@ import {
   FOLLOWS_FIELD,
   PATIENT_REGISTRATION_BUNDLE_KEY,
   PR_KEY,
+  BELOW_MIN_AGE,
 } from '@/modules/patient-registration/patient-registration.dto';
 import type { AuditActor } from '@/modules/audit-trail/audit-trail.repository';
 import type {
@@ -97,6 +98,17 @@ async function findFieldOrThrow(id: number): Promise<PatientRegistrationField> {
 }
 
 /**
+ * The bundle's `screens.registration` entry as the tables give it now (JSON text).
+ */
+export async function buildBundleValue(transaction?: Transaction): Promise<string> {
+  const [sections, rows] = await Promise.all([
+    patientRegistrationRepository.findAllSections(transaction),
+    patientRegistrationRepository.findAllFields(transaction),
+  ]);
+  return JSON.stringify(toRegistration(sections, rows, toField));
+}
+
+/**
  * Applies a change, rewrites the bundle's `screens.registration` entry (unpublished) and
  * writes the audit entry, all in one transaction. The bundle is read inside the
  * transaction so it sees the change.
@@ -109,13 +121,9 @@ async function saveChange(
 ): Promise<void> {
   await sequelize.transaction(async (transaction) => {
     await apply(transaction);
-    const [sections, rows] = await Promise.all([
-      patientRegistrationRepository.findAllSections(transaction),
-      patientRegistrationRepository.findAllFields(transaction),
-    ]);
     await configRepository.updateConfigValue(
       PATIENT_REGISTRATION_BUNDLE_KEY,
-      JSON.stringify(toRegistration(sections, rows, toField)),
+      await buildBundleValue(transaction),
       transaction,
     );
     await auditTrailRepository.record(actor, activity, description, transaction);
@@ -173,7 +181,8 @@ export async function updateIsMandatory(
 
 /**
  * Whether a field can be changed after registration. Not limited by `isLocked`, as in IH.
- * Gender and the address hierarchy levels have no such setting.
+ * Gender and the address hierarchy levels publish a fixed value (the Phase 1 config's) that
+ * admins cannot change.
  */
 export async function updateIsEditable(
   id: number,
@@ -181,8 +190,17 @@ export async function updateIsEditable(
   actor: AuditActor,
 ): Promise<void> {
   const field = await findFieldOrThrow(id);
-  if (field.isEditable === null || field.isEditable === undefined) {
-    throw new HttpError(400, 'EDITABLE_NOT_APPLICABLE', `"${field.name}" has no editable setting`);
+  if (
+    field.isEditable === null ||
+    field.isEditable === undefined ||
+    field.isHierarchyLevel ||
+    field.key === PR_KEY.GENDER
+  ) {
+    throw new HttpError(
+      400,
+      'EDITABLE_NOT_APPLICABLE',
+      `"${field.name}" has a fixed editable setting`,
+    );
   }
   if (Boolean(field.isEditable) === isEditable) return;
 
@@ -224,6 +242,9 @@ export async function updateValidation(
   }
 
   const next = schema.parse(validation) as FieldValidation;
+  if ((field.key === PR_KEY.DATE_OF_BIRTH || field.key === PR_KEY.AGE) && !next.belowMinAge) {
+    next.belowMinAge = field.validation?.belowMinAge ?? BELOW_MIN_AGE;
+  }
   if (canonicalJson(next) === canonicalJson(field.validation)) return;
 
   const linked = await linkedAgeChange(field.key, next);
@@ -273,7 +294,10 @@ async function linkedAgeChange(
         `The minimum age (${minAge}) must be below Age's maximum (${current.max})`,
       );
     }
-    return { key: PR_KEY.AGE, validation: { ...current, min: minAge } };
+    return {
+      key: PR_KEY.AGE,
+      validation: { ...current, min: minAge, belowMinAge: next.belowMinAge },
+    };
   }
   if (key === PR_KEY.AGE) {
     const dob = await patientRegistrationRepository.findFieldByKey(PR_KEY.DATE_OF_BIRTH);
@@ -282,7 +306,11 @@ async function linkedAgeChange(
     const minAge = (next as AgeValidation).min;
     return {
       key: PR_KEY.DATE_OF_BIRTH,
-      validation: { ...current, maxDate: { ...current.maxDate, value: -minAge } },
+      validation: {
+        ...current,
+        maxDate: { ...current.maxDate, value: -minAge },
+        belowMinAge: next.belowMinAge,
+      },
     };
   }
   return null;

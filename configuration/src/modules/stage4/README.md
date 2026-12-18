@@ -13,9 +13,10 @@ unpublished. Apps see it after `POST /api/config/publish`, in
 
 | Endpoint | Auth | Body | Returns |
 |---|---|---|---|
-| `GET /api/stage4/all` | Bearer | | `{ stage4: { sections: [...] } }`, each field with `id`, `name`, `isLocked`, `isMandatoryLocked`, `followsParent`, `guardrail`, `optionRule`, `platform`, timestamps |
+| `GET /api/stage4/all` | Bearer | | `{ stage4: { sections: [...] } }`, each field with `id`, `name`, `isLocked`, `isMandatoryLocked`, `followsParent`, `parentKey`, `parentValue`, `guardrail`, `optionRule`, `platform`, timestamps; dependent fields nested |
 | `PUT /api/stage4/updateIsEnabled/:id` | Admin | `{ isEnabled }` | `{ success: true }` |
 | `PUT /api/stage4/updateIsMandatory/:id` | Admin | `{ isMandatory }` | `{ success: true }` |
+| `PUT /api/stage4/updateIsEditable/:id` | Admin | `{ isEditable }` | `{ success: true }` |
 | `PUT /api/stage4/updateValidation/:id` | Admin | `{ validation: { min, max } }` | `{ success: true }` |
 | `PUT /api/stage4/updateLabel/:id` | Admin | `{ label: { en, hi, … } }` | `{ success: true }` |
 | `PUT /api/stage4/updateOption/:id` | Admin | `{ value, isEnabled?, label? }` | `{ success: true }` |
@@ -25,15 +26,38 @@ option list can be reordered, so there is no `updateOptionOrder`.
 
 ## Published shape
 
-`{ "sections": [ { key, label, isEnabled, fields: [...] } ] }`, identical to the config,
-property order included. A field has `key`, `label`, `inputType`, `isEnabled`, `isMandatory`,
-then where they apply `validation`, its settings (`alert`, `multiSelect`) and `options`.
-Yes / No answers are stored as `Y` / `N`; `isAlert` marks the answer that raises an alert.
+`{ "sections": [ { key, label, isEnabled, fields: [...] } ] }`, with every value the Phase 1
+config's ('Phase 1 Config Response- Final -17-12-2026 RN.json', kept as
+`src/db/seed-data/phase1-config.json`). A field has `key`, `label`, `inputType`,
+`isEnabled`, `isMandatory`, `isEditable`, then where they apply `validation`, its settings
+(`multiSelect`, `alert`) and `options`. Every Stage 4 field starts optional. Yes / No
+answers are stored as `Y` / `N`; `isAlert` marks the answer that raises an alert; Suckling &
+feeding also offers "Not yet breastfed".
+
+`alert` is the normal range: a reading outside it raises an alert. `min` / `max` are its
+bounds, and `minInclusive` / `maxInclusive` say whether the bound itself is still normal
+(pulse `{ min: 60, minInclusive: true, max: 120, maxInclusive: false }`: below 60, or 120
+and above, alerts).
 
 Keys repeat across the two sections (`respiratoryRate`, `temperature`, `complicationSigns`,
 `complicationSignsType`, `complicationSignsOther`, `assessment`, `plan`), so a field is unique
 by `(section, key)`. Writes use the field `id`; `name` carries the section, e.g.
 "Temperature (newborn)".
+
+## Dependent fields
+
+A field shown only for one answer of another field is published under that answer, in the
+option's `children`, as 'Phase 1 Config Response- Final -17-12-2026 RN.json' has it, and not
+in the top-level list. A child has the same shape as any field and may have children of its
+own. Each row stores its parent link (`parent_key`: the parent field, `parent_value`: the
+option value that reveals it; null at top level); `GET …/all` returns them as `parentKey` /
+`parentValue` and nests the admin view the same way. Writes still use each field's `id`. The
+links come from the Phase 1 config itself (`src/db/seed-data/phase1-config.json`, read by
+`phase1-config.cjs`).
+
+| Parent field = answer (both sections) | Children |
+|---|---|
+| `complicationSigns` = Y | `complicationSignsType`, and under its Other: `complicationSignsOther` |
 
 ## Locks
 
@@ -42,6 +66,12 @@ the columns are there for clinical review). `followsParent` fields are shown and
 when their parent answer asks for it, so neither can be set on its own
 (`400 FIELD_FOLLOWS_PARENT`): `complicationSignsType` and `complicationSignsOther` in both
 sections. Every field's label can change.
+
+`isEditable` says whether a saved answer can be changed later. It is not in the Phase 1 JSON;
+it is published after `isMandatory`, as patient registration publishes it (the apps read a
+missing `isEditable` as editable). Every field starts editable. `updateIsEditable` is not
+limited by `isLocked` or `isMandatoryLocked`; follows-parent fields refuse it
+(`400 FIELD_FOLLOWS_PARENT`), as they go with their parent answer.
 
 ## Entry ranges
 
@@ -56,10 +86,11 @@ The deployment's unit is `locale.temperatureUnit` (`locale` module). Stage 4 sto
 temperature in °F and converts when it publishes and in `GET /api/stage4/all`; switching the
 unit never changes a stored value. In °C:
 
-- `validation` (min, max, `unit: "degC"`) and `alert` are converted, to 1 decimal:
-  89.6–109 °F is 32.0–42.8 °C; the alerts 95 / 97.7 / 99.5 °F are 35 / 36.5 / 37.5 °C.
-- `inputType` reads "Decimal (°C)", and temperatures written in labels and option labels are
-  rewritten ("Fever (Temp ≥99.5 °F)" becomes "Fever (Temp ≥37.5 °C)").
+- `validation` (min, max, `unit: "degC"`) and the `alert` bounds are converted, to 1
+  decimal: 89.6–109 °F is 32.0–42.8 °C; the alert bounds 95 / 97.7 / 99.5 °F are
+  35 / 36.5 / 37.5 °C (`minInclusive` / `maxInclusive` stay as they are).
+- Temperatures written in labels and option labels are rewritten ("Fever (Temp ≥99.5 °F)"
+  becomes "Fever (Temp ≥37.5 °C)").
 - Admins enter temperature ranges in °C inside 32.0–42.8 (`guardrail` shows it); they are
   stored in °F to 2 decimals, so 35.1 °C comes back as 35.1 °C.
 
@@ -81,9 +112,8 @@ The `alert` thresholds are not configurable (PPH alert thresholds are Phase 2 in
 
 `updateOption` relabels one option; the `value` and `isAlert` never change.
 
-- Yes / No answers (both sections' radios and Suckling & feeding): relabel only
-  (`400 OPTION_HIDE_NOT_ALLOWED`). The matrix allows hiding only when a list has more than
-  Yes and No.
+- Yes / No answers (both sections' radios, and Suckling & feeding with its extra "Not yet
+  breastfed"): relabel only (`400 OPTION_HIDE_NOT_ALLOWED`).
 - `complicationSignsType` (both sections): relabel and show / hide; at least one option
   stays shown (`400 LAST_OPTION`). The matrix sets this for the woman's list only; the
   newborn's works the same way.

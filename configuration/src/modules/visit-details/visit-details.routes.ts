@@ -28,15 +28,19 @@ router.put(
   asyncHandler(visitDetailsController.updateIsMandatory),
 );
 
+/* PUT /api/visitDetails/updateIsEditable/:id — { isEditable } */
+router.put(
+  '/updateIsEditable/:id',
+  adminOnly,
+  asyncHandler(visitDetailsController.updateIsEditable),
+);
+
 /* PUT /api/visitDetails/updateValidation/:id — { validation } */
 router.put(
   '/updateValidation/:id',
   adminOnly,
   asyncHandler(visitDetailsController.updateValidation),
 );
-
-/* PUT /api/visitDetails/updateSettings/:id — { settings } */
-router.put('/updateSettings/:id', adminOnly, asyncHandler(visitDetailsController.updateSettings));
 
 /* PUT /api/visitDetails/updateLabel/:id — { label: { en, hi, … } } */
 router.put('/updateLabel/:id', adminOnly, asyncHandler(visitDetailsController.updateLabel));

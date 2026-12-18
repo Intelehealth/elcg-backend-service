@@ -12,6 +12,11 @@ export interface FieldOption {
   label: Label;
   isEnabled: boolean;
   isAlert?: boolean;
+  /**
+   * Published only: the dependent fields this answer reveals (see `utils/dependent-fields`).
+   * Never stored in a field's `options`.
+   */
+  children?: object[];
 }
 
 /** One option to change: show / hide it or relabel it. */

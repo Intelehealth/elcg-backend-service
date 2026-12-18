@@ -163,12 +163,41 @@ components:
                 type: array
                 items: { $ref: '#/components/schemas/RegistrationField' }
 
+    PublishInfo:
+      type: object
+      properties:
+        version: { type: integer, example: 3 }
+        publishedAt: { type: string, format: date-time }
+        publishedBy: { type: string, nullable: true, example: Sakshi Patil }
+    VisitDetailsSection:
+      type: object
+      description: One visit details section (Admission, Obstetric history, Labour details), published with its fields.
+      required: [key, label, isEnabled]
+      properties:
+        key: { type: string, enum: [admission, obstetricHistory, labourDetails] }
+        label:
+          type: object
+          additionalProperties: { type: string }
+          example: { en: Obstetric history }
+        isEnabled: { type: boolean }
+    VisitDetailsAdminField:
+      allOf:
+        - $ref: '#/components/schemas/VisitDetailsField'
+        - type: object
+          properties:
+            id: { type: integer }
+            name: { type: string, example: Parity }
+            section: { type: string, example: obstetricHistory, description: The key of the section the field is in }
+            isLocked: { type: boolean }
+            parentKey: { type: string, nullable: true, description: The field whose answer reveals this one; null at top level }
+            parentValue: { type: string, nullable: true, description: The parent's option value that reveals it }
+            platform: { type: string, nullable: true }
     VisitDetailsField:
       type: object
       description: >-
-        One visit details field as published. validation, settings (multiSelect, source,
-        defaultValue, derivation) and options appear where they apply.
-      required: [key, label, inputType, isEnabled, isMandatory]
+        One visit details field as published. validation, settings (multiSelect, formula)
+        and options appear where they apply.
+      required: [key, label, inputType, isEnabled, isMandatory, isEditable]
       properties:
         key: { type: string, example: totalBirth }
         label:
@@ -178,6 +207,7 @@ components:
         inputType: { type: string, example: Number }
         isEnabled: { type: boolean }
         isMandatory: { type: boolean }
+        isEditable: { type: boolean, description: Whether a saved answer can be changed later }
         validation:
           type: object
           additionalProperties: true
@@ -190,6 +220,10 @@ components:
               value: { type: string }
               label: { type: object, additionalProperties: { type: string } }
               isEnabled: { type: boolean }
+              children:
+                type: array
+                description: Published only. The dependent fields this answer reveals, each a field of the same shape (they are not in the top-level list)
+                items: { $ref: '#/components/schemas/VisitDetailsField' }
       additionalProperties: true
 
     Stage3Field:
@@ -198,7 +232,7 @@ components:
         One Stage 3 field as published. validation, settings (multiSelect, appliesTo,
         defaultValue, viabilityThresholdWeeks, codingStandard, classificationStandard) and
         options appear where they apply.
-      required: [key, label, inputType, isEnabled, isMandatory]
+      required: [key, label, inputType, isEnabled, isMandatory, isEditable]
       properties:
         key: { type: string, example: modeOfDelivery }
         label:
@@ -208,6 +242,7 @@ components:
         inputType: { type: string, example: Dropdown }
         isEnabled: { type: boolean }
         isMandatory: { type: boolean }
+        isEditable: { type: boolean, description: Whether a saved answer can be changed later }
         validation: { type: object, additionalProperties: true }
         appliesTo:
           type: array
@@ -221,6 +256,10 @@ components:
               value: { type: string }
               label: { type: object, additionalProperties: { type: string } }
               isEnabled: { type: boolean }
+              children:
+                type: array
+                description: Published only. The dependent fields this answer reveals, each a field of the same shape (they are not in the top-level list)
+                items: { $ref: '#/components/schemas/Stage3Field' }
       additionalProperties: true
 
     Stage3:
@@ -251,7 +290,7 @@ components:
       description: >-
         One Stage 4 field as published. validation, settings (alert, multiSelect) and options
         appear where they apply. Keys repeat across the two sections.
-      required: [key, label, inputType, isEnabled, isMandatory]
+      required: [key, label, inputType, isEnabled, isMandatory, isEditable]
       properties:
         key: { type: string, example: pulse }
         label:
@@ -261,6 +300,7 @@ components:
         inputType: { type: string, example: Integer }
         isEnabled: { type: boolean }
         isMandatory: { type: boolean }
+        isEditable: { type: boolean, description: Whether a saved answer can be changed later }
         validation:
           type: object
           additionalProperties: true
@@ -278,6 +318,10 @@ components:
               label: { type: object, additionalProperties: { type: string } }
               isEnabled: { type: boolean }
               isAlert: { type: boolean }
+              children:
+                type: array
+                description: Published only. The dependent fields this answer reveals, each a field of the same shape (they are not in the top-level list)
+                items: { $ref: '#/components/schemas/Stage4Field' }
       additionalProperties: true
 
     Stage4:
@@ -721,9 +765,17 @@ paths:
                       visitDetails:
                         type: object
                         properties:
-                          fields:
+                          sections:
                             type: array
-                            items: { $ref: '#/components/schemas/VisitDetailsField' }
+                            items:
+                              allOf:
+                                - $ref: '#/components/schemas/VisitDetailsSection'
+                                - type: object
+                                  properties:
+                                    fields:
+                                      type: array
+                                      items: { $ref: '#/components/schemas/VisitDetailsField' }
+                          parityVsAge: { type: object, additionalProperties: true }
                       stage3: { $ref: '#/components/schemas/Stage3' }
                       stage4: { $ref: '#/components/schemas/Stage4' }
                   themeConfig:
@@ -733,15 +785,77 @@ paths:
         '400': { description: NOTHING_PUBLISHED, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '500': { description: PUBLISHED_CONFIG_MISSING, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
+  /api/config/status:
+    get:
+      tags: [Config]
+      summary: The current bundle version, and per key its unpublished changes and the publish that shipped it
+      description: >-
+        What each admin section's card shows. `published` is false while the key has changes
+        not yet published; `lastPublish` is the publish (bundle version) that shipped the
+        key's current published value, null until it is first published. `publishedBy` is
+        null for publishes made before it was recorded whose audit entry was not found.
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  latest:
+                    allOf: [{ $ref: '#/components/schemas/PublishInfo' }]
+                    nullable: true
+                  keys:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        key: { type: string, example: screens.registration }
+                        published: { type: boolean }
+                        lastPublish:
+                          allOf: [{ $ref: '#/components/schemas/PublishInfo' }]
+                          nullable: true
+        '401': { $ref: '#/components/responses/Unauthorized' }
+
   /api/config/publish:
     post:
       tags: [Config]
-      summary: Publish every pending change as the next version (Admin only)
+      summary: Publish pending changes, all of them or only the given keys, as the next version (Admin only)
+      description: >-
+        Without a body (or without `keys`), every key goes out at its current value. With
+        `keys` (one admin section, e.g. `screens.registration`), only those do: every other
+        key goes out as the last bundle had it, and keeps its pending changes. Refused with
+        NOTHING_TO_PUBLISH when none of the keys has a change.
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                keys:
+                  type: array
+                  minItems: 1
+                  items: { type: string }
+                  example: [screens.registration]
       responses:
-        '200': { $ref: '#/components/responses/Success' }
-        '400': { description: NOTHING_TO_PUBLISH, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
+        '200':
+          description: Published
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  success: { type: boolean, example: true }
+                  version: { type: integer, example: 4 }
+                  keys:
+                    type: array
+                    description: The keys this version shipped at a new value
+                    items: { type: string }
+        '400': { description: NOTHING_TO_PUBLISH, UNKNOWN_CONFIG_KEY or an invalid body, content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
         '401': { $ref: '#/components/responses/Unauthorized' }
         '403': { $ref: '#/components/responses/Forbidden' }
+        '500': { description: PUBLISHED_CONFIG_MISSING (the last bundle file is gone), content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } } }
 
   /api/themeConfig/all:
     get:
@@ -994,8 +1108,8 @@ paths:
       description: >-
         Only Mobile (minLength, maxLength, callingCode; 7-15 digits, copied to Alternate Mobile),
         Postal code (minLength, maxLength; 3-10 digits), Date of birth (maxDate.value, -99 to -10)
-        and Age (min, max; 10-99). Date of birth and Age share the minimum age. belowMinAge is
-        always softWarning; pattern is fixed (null).
+        and Age (min, max; 10-99). Date of birth and Age share the minimum age and belowMinAge
+        (block or softWarning; left out, the current one stays). pattern is fixed (null).
       parameters:
         - { in: path, name: id, required: true, schema: { type: integer } }
       requestBody:
@@ -1022,7 +1136,7 @@ paths:
       tags: [Patient Registration]
       summary: Change a field's settings (Admin only)
       description: >-
-        Only Date of birth (captureMode dob, age or either) and Country (defaultValue,
+        Only Date of birth (captureMode dob, age or dobOrAge) and Country (defaultValue,
         hideWhenSingleOption). Fixed settings (source, derivedFrom) stay.
       parameters:
         - { in: path, name: id, required: true, schema: { type: integer } }
@@ -1037,7 +1151,7 @@ paths:
                 settings:
                   type: object
                   additionalProperties: true
-                  example: { captureMode: either }
+                  example: { captureMode: dobOrAge }
       responses:
         '200': { $ref: '#/components/responses/Success' }
         '400': { $ref: '#/components/responses/ValidationError' }
@@ -1131,7 +1245,7 @@ paths:
   /api/visitDetails/all:
     get:
       tags: [Visit Details]
-      summary: The visit details as published, each field with its admin details
+      summary: The visit details as published (Admission, Obstetric history, Labour details), each field with its admin details
       responses:
         '200':
           description: OK
@@ -1143,18 +1257,18 @@ paths:
                   visitDetails:
                     type: object
                     properties:
-                      fields:
+                      sections:
                         type: array
                         items:
                           allOf:
-                            - $ref: '#/components/schemas/VisitDetailsField'
+                            - $ref: '#/components/schemas/VisitDetailsSection'
                             - type: object
                               properties:
-                                id: { type: integer }
-                                name: { type: string, example: Parity }
-                                section: { type: string, example: obstetricHistory }
-                                isLocked: { type: boolean }
-                                platform: { type: string, nullable: true }
+                                fields:
+                                  type: array
+                                  description: Top-level fields; dependent ones are nested in their parent option's `children`
+                                  items: { $ref: '#/components/schemas/VisitDetailsAdminField' }
+                      parityVsAge: { type: object, additionalProperties: true }
         '401': { $ref: '#/components/responses/Unauthorized' }
 
   /api/visitDetails/updateIsEnabled/{id}:
@@ -1201,6 +1315,28 @@ paths:
         '403': { $ref: '#/components/responses/Forbidden' }
         '404': { $ref: '#/components/responses/NotFound' }
 
+  /api/visitDetails/updateIsEditable/{id}:
+    put:
+      tags: [Visit Details]
+      summary: Whether a saved answer can be changed later; locks do not limit it (Admin only)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [isEditable]
+              properties:
+                isEditable: { type: boolean }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
   /api/visitDetails/updateValidation/{id}:
     put:
       tags: [Visit Details]
@@ -1221,31 +1357,6 @@ paths:
                   type: object
                   additionalProperties: true
                   example: { max: 10 }
-      responses:
-        '200': { $ref: '#/components/responses/Success' }
-        '400': { $ref: '#/components/responses/ValidationError' }
-        '401': { $ref: '#/components/responses/Unauthorized' }
-        '403': { $ref: '#/components/responses/Forbidden' }
-        '404': { $ref: '#/components/responses/NotFound' }
-
-  /api/visitDetails/updateSettings/{id}:
-    put:
-      tags: [Visit Details]
-      summary: Change Hospital / Maternity's default (Admin only)
-      parameters:
-        - { in: path, name: id, required: true, schema: { type: integer } }
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [settings]
-              properties:
-                settings:
-                  type: object
-                  additionalProperties: true
-                  example: { defaultValue: District Hospital }
       responses:
         '200': { $ref: '#/components/responses/Success' }
         '400': { $ref: '#/components/responses/ValidationError' }
@@ -1363,6 +1474,8 @@ paths:
                                       name: { type: string, example: Mode of delivery }
                                       isLocked: { type: boolean, description: Cannot be hidden }
                                       isMandatoryLocked: { type: boolean, description: Cannot change mandatory }
+                                      parentKey: { type: string, nullable: true, description: The field whose answer reveals this one; null at top level }
+                                      parentValue: { type: string, nullable: true, description: The parent's option value that reveals it }
                                       followsParent: { type: boolean, description: Shown / required by its parent answer; neither can be set }
                                       optionRule:
                                         type: object
@@ -1411,6 +1524,28 @@ paths:
               required: [isMandatory]
               properties:
                 isMandatory: { type: boolean }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/stage3/updateIsEditable/{id}:
+    put:
+      tags: [Stage 3]
+      summary: Whether a saved answer can be changed later; follows-parent fields refuse (Admin only)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [isEditable]
+              properties:
+                isEditable: { type: boolean }
       responses:
         '200': { $ref: '#/components/responses/Success' }
         '400': { $ref: '#/components/responses/ValidationError' }
@@ -1530,6 +1665,8 @@ paths:
                                       name: { type: string, example: Pulse (woman) }
                                       isLocked: { type: boolean }
                                       isMandatoryLocked: { type: boolean }
+                                      parentKey: { type: string, nullable: true, description: The field whose answer reveals this one; null at top level }
+                                      parentValue: { type: string, nullable: true, description: The parent's option value that reveals it }
                                       followsParent: { type: boolean, description: Shown / required by its parent answer; neither can be set }
                                       guardrail:
                                         type: object
@@ -1586,6 +1723,28 @@ paths:
               required: [isMandatory]
               properties:
                 isMandatory: { type: boolean }
+      responses:
+        '200': { $ref: '#/components/responses/Success' }
+        '400': { $ref: '#/components/responses/ValidationError' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '404': { $ref: '#/components/responses/NotFound' }
+
+  /api/stage4/updateIsEditable/{id}:
+    put:
+      tags: [Stage 4]
+      summary: Whether a saved answer can be changed later; follows-parent fields refuse (Admin only)
+      parameters:
+        - { in: path, name: id, required: true, schema: { type: integer } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [isEditable]
+              properties:
+                isEditable: { type: boolean }
       responses:
         '200': { $ref: '#/components/responses/Success' }
         '400': { $ref: '#/components/responses/ValidationError' }

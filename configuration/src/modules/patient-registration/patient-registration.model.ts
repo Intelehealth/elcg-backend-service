@@ -53,7 +53,8 @@ PatientRegistrationSection.init(
  * `isLocked` fields cannot be hidden or made optional. `isHierarchyLevel` puts an address
  * field in `addressHierarchy.levels`. `isEditable` is null where the setting does not
  * apply. `validation`, `options` and `settings` are published as the config shows them;
- * `settings` is spread next to `validation` (`captureMode`, `source`, …).
+ * `settings` is spread next to `validation` (`captureMode`, `source`, …). Fields are
+ * rendered in `sortOrder`.
  */
 export class PatientRegistrationField extends Model<
   InferAttributes<PatientRegistrationField>,
@@ -63,6 +64,7 @@ export class PatientRegistrationField extends Model<
   declare name: string;
   declare key: string;
   declare section: string;
+  declare sortOrder: CreationOptional<number>;
   declare inputType: string;
   declare isHierarchyLevel: boolean;
   declare isMandatory: boolean;
@@ -85,6 +87,7 @@ PatientRegistrationField.init(
     name: { type: DataTypes.STRING(100), allowNull: false, unique: true },
     key: { type: DataTypes.STRING(100), allowNull: false, unique: true },
     section: { type: DataTypes.STRING(50), allowNull: false },
+    sortOrder: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
     inputType: { type: DataTypes.STRING(50), allowNull: false },
     isHierarchyLevel: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
     isMandatory: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },

@@ -53,8 +53,8 @@ Stage4Section.init(
  *
  * Locks, from the configurability matrix: `isLocked` fields cannot be hidden,
  * `isMandatoryLocked` fields cannot change mandatory, and `followsParent` fields are shown
- * and required only when their parent answer asks for it, so neither can be set on its
- * own. `validation`, `settings` (`alert`, `multiSelect`) and `options` are published as
+ * and required only when their parent answer asks for it, so neither (nor `isEditable`)
+ * can be set on its own. `isEditable` says whether a saved answer can be changed later. `validation`, `settings` (`alert`, `multiSelect`) and `options` are published as
  * the config shows them.
  */
 export class Stage4Field extends Model<
@@ -67,6 +67,7 @@ export class Stage4Field extends Model<
   declare section: string;
   declare inputType: string;
   declare isMandatory: boolean;
+  declare isEditable: boolean;
   declare isEnabled: boolean;
   declare isLocked: boolean;
   declare isMandatoryLocked: boolean;
@@ -75,6 +76,9 @@ export class Stage4Field extends Model<
   declare settings: FieldSettings | null;
   declare options: FieldOption[] | null;
   declare label: Label | null;
+  /** The field that reveals this one, and its option value that does; null at top level. */
+  declare parentKey: CreationOptional<string | null>;
+  declare parentValue: CreationOptional<string | null>;
   declare platform: Stage4Platform | null;
   declare createdAt: CreationOptional<Date>;
   declare updatedAt: CreationOptional<Date>;
@@ -89,6 +93,7 @@ Stage4Field.init(
     section: { type: DataTypes.STRING(50), allowNull: false },
     inputType: { type: DataTypes.STRING(50), allowNull: false },
     isMandatory: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
+    isEditable: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true },
     isEnabled: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
     isLocked: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
     isMandatoryLocked: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
@@ -97,6 +102,8 @@ Stage4Field.init(
     settings: { type: DataTypes.JSON, allowNull: true },
     options: { type: DataTypes.JSON, allowNull: true },
     label: { type: DataTypes.JSON, allowNull: true },
+    parentKey: { type: DataTypes.STRING(100), allowNull: true },
+    parentValue: { type: DataTypes.STRING(200), allowNull: true },
     platform: { type: DataTypes.ENUM(...STAGE4_PLATFORMS), allowNull: true },
     createdAt: DataTypes.DATE,
     updatedAt: DataTypes.DATE,

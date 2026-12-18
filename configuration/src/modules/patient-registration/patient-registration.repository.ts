@@ -11,9 +11,15 @@ type FieldChanges = Partial<
   >
 >;
 
-/** Every field in seed order, which is the order the apps render them in. */
+/** Every field in `sortOrder`, which is the order the apps render them in. */
 export async function findAllFields(transaction?: Transaction): Promise<PatientRegistrationField[]> {
-  return PatientRegistrationField.findAll({ order: [['id', 'ASC']], transaction });
+  return PatientRegistrationField.findAll({
+    order: [
+      ['sortOrder', 'ASC'],
+      ['id', 'ASC'],
+    ],
+    transaction,
+  });
 }
 
 /** Every section in seed order. */

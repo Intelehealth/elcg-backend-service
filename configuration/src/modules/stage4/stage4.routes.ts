@@ -24,6 +24,9 @@ router.put('/updateIsEnabled/:id', adminOnly, asyncHandler(stage4Controller.upda
 /* PUT /api/stage4/updateIsMandatory/:id — { isMandatory } */
 router.put('/updateIsMandatory/:id', adminOnly, asyncHandler(stage4Controller.updateIsMandatory));
 
+/* PUT /api/stage4/updateIsEditable/:id — { isEditable } */
+router.put('/updateIsEditable/:id', adminOnly, asyncHandler(stage4Controller.updateIsEditable));
+
 /* PUT /api/stage4/updateValidation/:id — { validation: { min, max } } */
 router.put('/updateValidation/:id', adminOnly, asyncHandler(stage4Controller.updateValidation));
 

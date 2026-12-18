@@ -13,7 +13,10 @@ export {
   PatientRegistrationSection,
 } from '@/modules/patient-registration/patient-registration.model';
 export { Feature } from '@/modules/features/features.model';
-export { VisitDetailsField } from '@/modules/visit-details/visit-details.model';
+export {
+  VisitDetailsField,
+  VisitDetailsSection,
+} from '@/modules/visit-details/visit-details.model';
 export { Stage3Field, Stage3Section } from '@/modules/stage3/stage3.model';
 export { Stage4Field, Stage4Section } from '@/modules/stage4/stage4.model';
 export { LocaleSetting } from '@/modules/locale/locale.model';

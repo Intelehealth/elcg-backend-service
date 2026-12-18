@@ -8,7 +8,7 @@ import type { AuditActor } from '@/modules/audit-trail/audit-trail.repository';
 
 export async function findAllConfigs(): Promise<DicConfig[]> {
   return DicConfig.findAll({
-    attributes: ['id', 'key', 'value', 'type', 'published'],
+    attributes: ['id', 'key', 'value', 'type', 'published', 'publishId'],
     order: [['id', 'ASC']],
   });
 }
@@ -35,24 +35,39 @@ export async function findLatestPublish(): Promise<DicPublish | null> {
   });
 }
 
+export async function findAllPublishes(): Promise<DicPublish[]> {
+  return DicPublish.findAll({ order: [['id', 'ASC']] });
+}
+
 export async function findMaxPublishId(): Promise<number | null> {
   return DicPublish.max<number | null, DicPublish>('id');
 }
 
-/** Records a publish: the bundle row, every key marked published, the audit entry. */
-export async function recordPublish(
-  name: string,
-  path: string,
-  actor: AuditActor,
-  version: number,
-): Promise<void> {
+/**
+ * Records a publish: the bundle row (its id is the version), the shipped keys marked
+ * published by it, the audit entry. `keys` is null when every key was published.
+ */
+export async function recordPublish(publish: {
+  version: number;
+  name: string;
+  path: string;
+  actor: AuditActor;
+  keys: string[] | null;
+  shippedKeys: string[];
+}): Promise<void> {
+  const { version, name, path, actor, keys, shippedKeys } = publish;
   await sequelize.transaction(async (transaction) => {
-    await DicPublish.create({ name, path }, { transaction });
-    await DicConfig.update({ published: true }, { where: { published: false }, transaction });
+    await DicPublish.create({ id: version, name, path, publishedBy: actor.name }, { transaction });
+    await DicConfig.update(
+      { published: true, publishId: version },
+      { where: { key: shippedKeys }, transaction },
+    );
     await auditTrailRepository.record(
       actor,
       AUDIT_ACTIVITY.CONFIG_PUBLISHED,
-      `Config version ${version} published.`,
+      keys
+        ? `Config version ${version} published: ${keys.join(', ')}.`
+        : `Config version ${version} published.`,
       transaction,
     );
   });

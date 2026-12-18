@@ -12,9 +12,10 @@ unpublished. Apps see it after `POST /api/config/publish`, in
 
 | Endpoint | Auth | Body | Returns |
 |---|---|---|---|
-| `GET /api/stage3/all` | Bearer | | `{ stage3: { sections: [...] } }`, each field with `id`, `name`, `isLocked`, `isMandatoryLocked`, `followsParent`, `optionRule`, `platform`, timestamps |
+| `GET /api/stage3/all` | Bearer | | `{ stage3: { sections: [...] } }`, each field with `id`, `name`, `isLocked`, `isMandatoryLocked`, `followsParent`, `parentKey`, `parentValue`, `optionRule`, `platform`, timestamps; dependent fields nested |
 | `PUT /api/stage3/updateIsEnabled/:id` | Admin | `{ isEnabled }` | `{ success: true }` |
 | `PUT /api/stage3/updateIsMandatory/:id` | Admin | `{ isMandatory }` | `{ success: true }` |
+| `PUT /api/stage3/updateIsEditable/:id` | Admin | `{ isEditable }` | `{ success: true }` |
 | `PUT /api/stage3/updateLabel/:id` | Admin | `{ label: { en, hi, … } }` | `{ success: true }` |
 | `PUT /api/stage3/updateOption/:id` | Admin | `{ value, isEnabled?, label? }` | `{ success: true }` |
 | `PUT /api/stage3/updateOptionOrder/:id` | Admin | `{ values: [...] }` | `{ success: true }` |
@@ -26,14 +27,37 @@ is configurable in Phase 1 (see below).
 ## Published shape
 
 `{ "sections": [ { key, label, isEnabled, [repeat], fields: [...] } ] }`. A field has `key`,
-`label`, `inputType`, `isEnabled`, `isMandatory`, then where they apply `validation`, its
+`label`, `inputType`, `isEnabled`, `isMandatory`, `isEditable`, then where they apply `validation`, its
 settings (`multiSelect`, `appliesTo`, `defaultValue`, `viabilityThresholdWeeks`,
-`codingStandard`, `classificationStandard`) and `options`. The values are the config's, apart
-from `placentaDeliveryTime`, which is seeded optional: when the placenta is retained there is
-no delivery time to enter. `typeOfStillbirth` is optional, as in the config, and locked so it
-stays that way. Four fields list `options` before some of their settings in the config, and
-are published with `options` last (`placentaStatus`, `gestation`, `congenitalAnomalyType`,
-`typeOfStillbirth`).
+`codingStandard`, `classificationStandard`) and `options`. Every value is the Phase 1
+config's ('Phase 1 Config Response- Final -17-12-2026 RN.json', kept as
+`src/db/seed-data/phase1-config.json`); `placentaDeliveryTime` is mandatory, as the config
+has it. `typeOfStillbirth` is optional, as in the config, and locked so it stays that way.
+Some fields list `options` before some of their settings in the config, and are published
+with `options` last.
+
+## Dependent fields
+
+A field shown only for one answer of another field is published under that answer, in the
+option's `children`, as 'Phase 1 Config Response- Final -17-12-2026 RN.json' has it, and not
+in the top-level list. A child has the same shape as any field and may have children of its
+own. Each row stores its parent link (`parent_key`: the parent field, `parent_value`: the
+option value that reveals it; null at top level); `GET …/all` returns them as `parentKey` /
+`parentValue` and nests the admin view the same way. Writes still use each field's `id`. The
+links come from the Phase 1 config itself (`src/db/seed-data/phase1-config.json`, read by
+`phase1-config.cjs`).
+
+| Parent field = answer | Children |
+|---|---|
+| `modeOfDelivery` = Other | `modeOfDeliveryOther` |
+| `perinealTear` = Yes | `perinealTearDegree` |
+| `placentaCordAbnormality` = Yes | `placentaCordAbnormalityDetails` |
+| `amtslMedications` = Other | `amtslMedicationsOther` |
+| `typeOfBirth` = Stillbirth | `typeOfStillbirth` |
+| `congenitalAnomalies` = Yes | `congenitalAnomalyType`, and under its Other: `congenitalAnomalyOther` |
+
+The live-birth fields (`apgar1`, `apgar5`, `resuscitation`, `skinToSkinContact`,
+`breastfedWithin1Hour`) stay in the list with `appliesTo: ["Live Birth"]`, as in the config.
 
 ## Locks
 
@@ -41,6 +65,12 @@ From the matrix: "Locked ON" is `isLocked` (cannot be hidden, `400 FIELD_LOCKED`
 mandatory" is `isMandatoryLocked` (`400 FIELD_LOCKED`), "Follows parent" is `followsParent`:
 the field is shown and required only when its parent answer asks for it, so neither can be set
 on its own (`400 FIELD_FOLLOWS_PARENT`). Every field's label can change.
+
+`isEditable` says whether a saved answer can be changed later. It is not in the Phase 1 JSON;
+it is published after `isMandatory`, as patient registration publishes it (the apps read a
+missing `isEditable` as editable). Every field starts editable. `updateIsEditable` is not
+limited by `isLocked` or `isMandatoryLocked`; follows-parent fields refuse it
+(`400 FIELD_FOLLOWS_PARENT`), as they go with their parent answer.
 
 ## Fields
 
@@ -56,7 +86,7 @@ Seeded from `src/db/seed-data/stage3.cjs`, in this order, with the config's valu
 | | `perinealTearDegree` | yes | | hide |
 | placentaAndMembranes | `placentaStatus` | yes | | hide, reorder |
 | | `placentaDeliveryDate` | yes | | |
-| | `placentaDeliveryTime` | no (config: yes) | | |
+| | `placentaDeliveryTime` | yes | | |
 | | `placentaCordAbnormality` | no | | relabel only (Yes / No) |
 | | `placentaCordAbnormalityDetails` | yes | follows parent | |
 | | `amtslMedications` | yes | | hide, reorder |
@@ -95,7 +125,7 @@ language in master data, otherwise `400 LABEL_LANGUAGE_NOT_SUPPORTED`.
 
 ## Audit
 
-`STAGE 3 FIELD STATUS UPDATED`, `… MANDATORY STATUS UPDATED`, `… LABEL UPDATED`,
+`STAGE 3 FIELD STATUS UPDATED`, `… MANDATORY STATUS UPDATED`, `… EDITABLE STATUS UPDATED`, `… LABEL UPDATED`,
 `STAGE 3 OPTION UPDATED`, `STAGE 3 OPTION ORDER UPDATED`. Label and option changes record old
 and new values.
 

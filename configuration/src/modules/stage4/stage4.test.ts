@@ -8,6 +8,7 @@ import { AuditTrail } from '@/modules/audit-trail/audit-trail.model';
 import { Stage4Field } from '@/modules/stage4/stage4.model';
 import { RANGE_GUARDRAILS, rangeValidationSchema } from '@/modules/stage4/stage4.dto';
 import { adminAuth, nurseAuth } from '../../../tests/helpers/tokens';
+import { allFields, findField } from '../../../tests/helpers/fields';
 
 type Seeder = { up: (queryInterface: QueryInterface) => Promise<void> };
 type Json = Record<string, unknown>;
@@ -40,9 +41,7 @@ async function stage4(): Promise<{ sections: Section[] }> {
 }
 
 async function bundleField(section: string, key: string): Promise<Json | undefined> {
-  return (await stage4()).sections
-    .find((s) => s.key === section)
-    ?.fields.find((f) => f.key === key);
+  return findField((await stage4()).sections.find((s) => s.key === section)?.fields ?? [], key);
 }
 
 function put(path: string, body: object, auth = adminAuth()) {
@@ -86,9 +85,27 @@ describe('seed data', () => {
   it('has the two sections, with keys repeating across them', async () => {
     const { sections } = await stage4();
     expect(sections.map((s) => [s.key, s.fields.length])).toEqual([
-      [WOMAN, 14],
-      [NEWBORN, 15],
+      [WOMAN, 12],
+      [NEWBORN, 13],
     ]);
+  });
+});
+
+describe('dependent fields', () => {
+  type Opt = { value: string; children?: Json[] };
+  const childKeys = (field: Json | undefined, value: string): unknown[] =>
+    ((field?.options as Opt[]).find((o) => o.value === value)?.children ?? []).map((c) => c.key);
+
+  it.each([WOMAN, NEWBORN])('nests the %s complication fields two levels deep', async (section) => {
+    const { sections } = await stage4();
+    const fields = sections.find((s) => s.key === section)?.fields ?? [];
+    const signs = fields.find((f) => f.key === 'complicationSigns');
+    expect(childKeys(signs, 'Y')).toEqual(['complicationSignsType']);
+    expect(childKeys(await bundleField(section, 'complicationSignsType'), 'Other')).toEqual([
+      'complicationSignsOther',
+    ]);
+    expect(fields.find((f) => f.key === 'complicationSignsType')).toBeUndefined();
+    expect(((signs?.options as Opt[])[0] as Json).isAlert).toBe(true);
   });
 });
 
@@ -113,7 +130,7 @@ describe('GET /api/stage4/all', () => {
       guardrail: null,
       optionRule: { hide: false },
     });
-    expect(woman.fields.find((f) => f.key === 'complicationSignsType')).toMatchObject({
+    expect(findField(woman.fields, 'complicationSignsType')).toMatchObject({
       followsParent: true,
       optionRule: { hide: true },
     });
@@ -163,15 +180,16 @@ describe('PUT /api/stage4/updateIsEnabled/:id', () => {
 });
 
 describe('PUT /api/stage4/updateIsMandatory/:id', () => {
-  it('makes a field optional', async () => {
+  it('makes a field mandatory (every Stage 4 field is seeded optional)', async () => {
+    expect(await bundleField(WOMAN, 'assessment')).toMatchObject({ isMandatory: false });
     expect(
       (
         await put(`/updateIsMandatory/${await fieldId(WOMAN, 'assessment')}`, {
-          isMandatory: false,
+          isMandatory: true,
         })
       ).status,
     ).toBe(200);
-    expect(await bundleField(WOMAN, 'assessment')).toMatchObject({ isMandatory: false });
+    expect(await bundleField(WOMAN, 'assessment')).toMatchObject({ isMandatory: true });
     const [audit] = await AuditTrail.findAll();
     expect(audit.activityType).toBe('STAGE 4 FIELD MANDATORY STATUS UPDATED');
   });
@@ -184,6 +202,55 @@ describe('PUT /api/stage4/updateIsMandatory/:id', () => {
       },
     );
     expect(res.body.error.code).toBe('FIELD_FOLLOWS_PARENT');
+  });
+});
+
+describe('PUT /api/stage4/updateIsEditable/:id', () => {
+  it('publishes isEditable after isMandatory, every field editable', async () => {
+    const fields = allFields((await stage4()).sections.flatMap((s) => s.fields));
+    expect(fields.every((f) => f.isEditable === true)).toBe(true);
+    expect(Object.keys(fields[0]).slice(0, 6)).toEqual([
+      'key',
+      'label',
+      'inputType',
+      'isEnabled',
+      'isMandatory',
+      'isEditable',
+    ]);
+  });
+
+  it("changes one section's field only, rewrites the bundle unpublished and audits it", async () => {
+    expect(
+      (
+        await put(`/updateIsEditable/${await fieldId(WOMAN, 'respiratoryRate')}`, {
+          isEditable: false,
+        })
+      ).status,
+    ).toBe(200);
+    expect(await bundleField(WOMAN, 'respiratoryRate')).toMatchObject({ isEditable: false });
+    expect(await bundleField(NEWBORN, 'respiratoryRate')).toMatchObject({ isEditable: true });
+    const entry = await DicConfig.findOne({ where: { key: 'screens.stage4' } });
+    expect(entry?.published).toBe(false);
+    const [audit] = await AuditTrail.findAll();
+    expect(audit.activityType).toBe('STAGE 4 FIELD EDITABLE STATUS UPDATED');
+  });
+
+  it('400 FIELD_FOLLOWS_PARENT for a follows-parent field', async () => {
+    const res = await put(`/updateIsEditable/${await fieldId(WOMAN, 'complicationSignsType')}`, {
+      isEditable: false,
+    });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('FIELD_FOLLOWS_PARENT');
+  });
+
+  it('403 for a nurse; does nothing when unchanged; 404 for an unknown id', async () => {
+    const id = await fieldId(WOMAN, 'pulse');
+    expect((await put(`/updateIsEditable/${id}`, { isEditable: false }, nurseAuth())).status).toBe(
+      403,
+    );
+    expect((await put(`/updateIsEditable/${id}`, { isEditable: true })).status).toBe(200);
+    expect(await AuditTrail.count()).toBe(0);
+    expect((await put('/updateIsEditable/9999', { isEditable: false })).status).toBe(404);
   });
 });
 
