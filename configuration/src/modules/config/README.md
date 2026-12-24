@@ -8,7 +8,7 @@ the endpoint the mobile app already calls (`/api/config/getPublishedConfig`).
 |---|---|---|
 | `GET /api/config/getApplicationConfig` | public | `schemaVersion`, `profile`, then every `dic_config` key with its current value, published or not |
 | `GET /api/config/getPublishedConfig` | public | The last published bundle: `schemaVersion`, `version`, `profile`, every key, `publishedAt`, `publishedBy` |
-| `GET /api/config/status` | Bearer | `latest` publish, then per key: `published` (no pending change) and `lastPublish` (`version`, `publishedAt`, `publishedBy`) |
+| `GET /api/config/status` | Bearer | `latest` publish, then per key: `published` (no pending change), `hasChanges` (differs from what the apps have, or from the seed before a publish) and `lastPublish` (`version`, `publishedAt`, `publishedBy`) |
 | `POST /api/config/publish` | Admin | Body `{ keys? }`. `{ success: true, version, keys }`; publishes pending changes, all of them or only `keys`, as the next version |
 
 Both reads are public, as in IH: the apps need the bundle (branding included) on splash
@@ -56,8 +56,31 @@ and `lastPublish` is the publish that shipped its current published value, i.e. 
 version its last change went out in. Publishing everything moves only the keys that had
 changes (or were never published) to the new version.
 
+`hasChanges` is what the card's chip shows. Once a key is published it is `!published`.
+Before that every key is unpublished, so it says whether the key differs from the seed: a
+field section's rows against its seeded baseline, any other key's value against its
+`default_value`.
+
 `dic_config.publish_id` and `dic_publish.published_by` hold this (created with their
 tables).
+
+## Discard Changes
+
+Each field section (patient registration, pregnancy details, Stage 3, Stage 4) has
+`POST /api/{module}/discardChanges` (Admin). It puts the section's rows back to
+`dic_config.baseline`, rebuilds the key's value and writes a `CONFIG CHANGES DISCARDED`
+audit entry, in one transaction. The baseline is the rows as the seeder set them, and each
+publish that ships the key replaces it with the rows it shipped (`section-tables.ts`), so
+Discard goes back to the last published version, or to the seed before the first publish.
+Only the columns an admin can change are kept (`label`, `isEnabled`, `isMandatory`,
+`isEditable`, `validation`, `options`, `settings`), each row named by its key.
+
+Errors: `400 NOTHING_TO_DISCARD` when `hasChanges` is false; `400 NO_BASELINE` when the
+key's last publish came before this column existed (publish it once more).
+
+A database created before the column existed gets it from the seeder
+`20261224000001-dic-config-baseline.cjs`: it adds the column if missing and gives each
+never-published section its seeded rows. It changes nothing on a new database.
 
 A dotted key nests: `screens.registration` is published as `screens: { registration }`, so
 several modules can each own one part of `screens`.
@@ -82,7 +105,8 @@ before this change do not have them.
 
 - **`publish` needs an admin role**. IH needed only a token.
 - **The bundle says when and by whom it was published**: `publishedAt` (ISO 8601) and
-  `publishedBy` (the admin's display name from the token). IH's bundle has only
+  `publishedBy` (the publisher's first and last name: the token's `name`, else its
+  `username`). IH's bundle has only
   `version`. The bundle is public, so the publisher's user id is not in it; it stays in
   the `CONFIG PUBLISHED` audit entry.
 - **`dic_publish.path` is relative** to `PUBLIC_DIR` (`configs/config-….json`), so the
@@ -91,6 +115,8 @@ before this change do not have them.
 - **A null value stays null** in the bundle. IH parsed it to `0` or `false`.
 - **Publishing per key**, and **`GET /api/config/status`**: IH publishes every key at once
   and keeps no publisher or per-key version.
+- **Discard Changes** (`dic_config.baseline`, `hasChanges`): IH cannot go back to the
+  published config.
 - **The publish rows, the published flags and the audit entry commit in one transaction.**
 - **Errors** use the service-wide envelope `{ error: { code, message } }`; the messages
   are IH's.

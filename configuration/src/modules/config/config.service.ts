@@ -1,15 +1,28 @@
 import fs from 'fs';
 import path from 'path';
+import { isDeepStrictEqual } from 'util';
+import type { Transaction } from 'sequelize';
+import { sequelize } from '@/db/sequelize';
 import { HttpError } from '@/middleware/error-handler';
 import { PUBLIC_DIR, resolveInside } from '@/utils/public-dir';
 import * as configRepository from '@/modules/config/config.repository';
+import * as auditTrailRepository from '@/modules/audit-trail/audit-trail.repository';
+import { AUDIT_ACTIVITY } from '@/modules/audit-trail/audit-trail.model';
 import {
   CONFIG_PROFILE,
   CONFIG_SCHEMA_VERSION,
+  NO_BASELINE,
   NOTHING_PUBLISHED,
+  NOTHING_TO_DISCARD,
   NOTHING_TO_PUBLISH,
   UNKNOWN_CONFIG_KEY,
 } from '@/modules/config/config.dto';
+import {
+  restoreRows,
+  SECTION_TABLES,
+  snapshotRows,
+  type Baseline,
+} from '@/modules/config/section-tables';
 import type { DicConfig } from '@/modules/config/config.model';
 import type { DicPublish } from '@/modules/config/publish.model';
 import type { AuditActor } from '@/modules/audit-trail/audit-trail.repository';
@@ -118,6 +131,16 @@ export async function getPublishedConfig(): Promise<PublishedConfig> {
   return readBundle(latest);
 }
 
+/**
+ * A key's value in the last published bundle. `found` is false when nothing has been
+ * published yet, or that bundle has no such key.
+ */
+export async function getPublishedValue(key: string): Promise<{ found: boolean; value?: unknown }> {
+  const latest = await configRepository.findLatestPublish();
+  if (!latest) return { found: false };
+  return getIn(await readBundle(latest), key);
+}
+
 async function readBundle(publish: DicPublish): Promise<PublishedConfig> {
   const filePath = resolveInside(CONFIGS_DIR, publish.path);
   if (!filePath || !fs.existsSync(filePath)) {
@@ -172,6 +195,13 @@ export async function publish(
     body = toBundle(rows);
   }
 
+  /* The shipped field sections' rows: what their Discard Changes goes back to from now on. */
+  const baselines: Record<string, string> = {};
+  for (const key of shippedKeys) {
+    const tables = SECTION_TABLES[key];
+    if (tables) baselines[key] = JSON.stringify(await snapshotRows(tables));
+  }
+
   const version = ((await configRepository.findMaxPublishId()) ?? 0) + 1;
   const publishedAt = new Date();
   const bundle: PublishedConfig = {
@@ -194,12 +224,32 @@ export async function publish(
     actor,
     keys: keys ? shippedKeys : null,
     shippedKeys,
+    baselines,
   });
   return { version, keys: shippedKeys };
 }
 
 function toPublishInfo(publish: DicPublish): PublishInfo {
   return { version: publish.id, publishedAt: publish.createdAt, publishedBy: publish.publishedBy };
+}
+
+/**
+ * Whether a key has changes the apps do not have. Once published, that is `!published`.
+ * Before the first publish every key is unpublished, so it is whether the key differs from
+ * the seed: a field section's rows against its seeded baseline (exact whatever the
+ * deployment's units), any other key's value against its default.
+ */
+async function hasChanges(row: DicConfig): Promise<boolean> {
+  if (row.publishId !== null && row.publishId !== undefined) return !row.published;
+  const tables = SECTION_TABLES[row.key];
+  if (tables && row.baseline) {
+    return !isDeepStrictEqual(await snapshotRows(tables), JSON.parse(row.baseline));
+  }
+  if (row.defaultValue === null || row.defaultValue === undefined) return !row.published;
+  return !isDeepStrictEqual(
+    parseValue(row.type, row.value),
+    parseValue(row.type, row.defaultValue),
+  );
 }
 
 /**
@@ -215,13 +265,53 @@ export async function getStatus(): Promise<ConfigStatus> {
   const latest = publishes.length ? publishes[publishes.length - 1] : null;
   return {
     latest: latest ? toPublishInfo(latest) : null,
-    keys: rows.map((row) => {
-      const shippedBy = row.publishId === null ? undefined : byId.get(row.publishId);
-      return {
-        key: row.key,
-        published: Boolean(row.published),
-        lastPublish: shippedBy ? toPublishInfo(shippedBy) : null,
-      };
-    }),
+    keys: await Promise.all(
+      rows.map(async (row) => {
+        const shippedBy = row.publishId === null ? undefined : byId.get(row.publishId);
+        return {
+          key: row.key,
+          published: Boolean(row.published),
+          hasChanges: await hasChanges(row),
+          lastPublish: shippedBy ? toPublishInfo(shippedBy) : null,
+        };
+      }),
+    ),
   };
+}
+
+/**
+ * A field section's Discard Changes: puts its rows back to the key's baseline (the last
+ * publish, or the seed before one), rebuilds its bundle entry with `rebuild` and writes
+ * the audit entry, all in one transaction. The key is marked published again when the
+ * rebuilt entry is the one the apps have.
+ */
+export async function discardSectionChanges(
+  key: string,
+  rebuild: (transaction: Transaction) => Promise<string>,
+  actor: AuditActor,
+  description: string,
+): Promise<void> {
+  const tables = SECTION_TABLES[key];
+  const row = await configRepository.findConfigByKey(key);
+  if (!tables || !row || !(await hasChanges(row))) {
+    throw new HttpError(400, 'NOTHING_TO_DISCARD', NOTHING_TO_DISCARD);
+  }
+  if (!row.baseline) {
+    throw new HttpError(400, 'NO_BASELINE', NO_BASELINE);
+  }
+  const baseline = JSON.parse(row.baseline) as Baseline;
+  const shipped = row.publishId === null ? { found: false } : await getPublishedValue(key);
+
+  await sequelize.transaction(async (transaction) => {
+    await restoreRows(tables, baseline, transaction);
+    const value = await rebuild(transaction);
+    const published = shipped.found && isDeepStrictEqual(JSON.parse(value), shipped.value);
+    await configRepository.setConfigValue(key, value, published, transaction);
+    await auditTrailRepository.record(
+      actor,
+      AUDIT_ACTIVITY.CONFIG_CHANGES_DISCARDED,
+      description,
+      transaction,
+    );
+  });
 }

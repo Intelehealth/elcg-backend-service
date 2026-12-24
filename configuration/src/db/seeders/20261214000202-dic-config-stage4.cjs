@@ -1,10 +1,17 @@
 'use strict';
 
-const { toBundleStage4 } = require('../seed-data/stage4.cjs');
+const {
+  STAGE4_SECTIONS,
+  STAGE4_DEFAULTS,
+  toBundleStage4,
+} = require('../seed-data/stage4.cjs');
+const { toBaseline } = require('../seed-data/baseline.cjs');
 
 /**
  * The bundle's `screens.stage4` entry, unpublished, so the next publish ships the default
- * Stage 4 form. @type {import('sequelize-cli').Migration}
+ * Stage 4 form.
+ * Its baseline, the seeded rows, is what Discard Changes goes back to before the first
+ * publish. @type {import('sequelize-cli').Migration}
  */
 module.exports = {
   async up(queryInterface) {
@@ -16,6 +23,7 @@ module.exports = {
         value,
         type: 'json',
         default_value: value,
+        baseline: toBaseline(STAGE4_SECTIONS, STAGE4_DEFAULTS),
         published: false,
         created_at: now,
         updated_at: now,

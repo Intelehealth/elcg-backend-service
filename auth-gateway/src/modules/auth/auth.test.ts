@@ -44,6 +44,7 @@ function buildIdentity(overrides: Record<string, unknown> = {}) {
   return {
     user: buildOpenmrsUser(),
     display: 'Asha Devi',
+    fullName: 'Asha Devi',
     personUuid: '33333333-3333-4333-8333-333333333333',
     gender: 'F',
     birthdate: '1990-04-01',
@@ -246,6 +247,20 @@ describe('POST /auth/login', () => {
     const claims = jwt.decode(res.body.accessToken as string) as { role: string; roles: string[] };
     expect(claims.role).toBe('Provider');
     expect(claims.roles).toEqual(['Provider', 'Organizational: System Administrator']);
+  });
+
+  it("signs the user's first and last name into the access token as name", async () => {
+    mockedAuthRepo.findUserByLogin.mockResolvedValue(buildOpenmrsUser() as never);
+    mockedAuthRepo.loadIdentity.mockResolvedValue(buildIdentity({ fullName: 'Sakshi Patil' }) as never);
+
+    const res = await request(app)
+      .post('/auth/login')
+      .send({ username: 'nurse01', password: PASSWORD });
+
+    expect(res.status).toBe(200);
+    const claims = jwt.decode(res.body.accessToken as string) as { username: string; name: string };
+    expect(claims.name).toBe('Sakshi Patil');
+    expect(claims.username).not.toBe(claims.name);
   });
 });
 

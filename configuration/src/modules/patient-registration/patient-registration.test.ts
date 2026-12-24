@@ -8,6 +8,7 @@ import { AuditTrail } from '@/modules/audit-trail/audit-trail.model';
 import { PatientRegistrationField } from '@/modules/patient-registration/patient-registration.model';
 import { FIELD_VALIDATION_SCHEMAS } from '@/modules/patient-registration/patient-registration.dto';
 import { adminAuth, nurseAuth } from '../../../tests/helpers/tokens';
+import { describeDiscardChanges } from '../../../tests/helpers/discard';
 
 type Seeder = { up: (queryInterface: QueryInterface) => Promise<void> };
 type SeedField = { key: string; validation: Record<string, unknown> | null };
@@ -463,3 +464,5 @@ describe('publish', () => {
     expect(address.fields).toContainEqual(expect.objectContaining({ key: 'postalCode', isEnabled: false }));
   });
 });
+
+describeDiscardChanges(app, '/api/pr', 'screens.registration');

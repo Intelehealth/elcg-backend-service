@@ -18,6 +18,9 @@ router.use(requireAuth);
 /* GET /api/stage3/all — Stage 3 as published, with admin details */
 router.get('/all', asyncHandler(stage3Controller.getAll));
 
+/* POST /api/stage3/discardChanges — back to the last published version (the seeded one before a publish) */
+router.post('/discardChanges', adminOnly, asyncHandler(stage3Controller.discardChanges));
+
 /* PUT /api/stage3/updateIsEnabled/:id — { isEnabled } */
 router.put('/updateIsEnabled/:id', adminOnly, asyncHandler(stage3Controller.updateIsEnabled));
 

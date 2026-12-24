@@ -18,6 +18,9 @@ router.use(requireAuth);
 /* GET /api/visitDetails/all — the visit details as published, with admin details */
 router.get('/all', asyncHandler(visitDetailsController.getAll));
 
+/* POST /api/visitDetails/discardChanges — back to the last published version (the seeded one before a publish) */
+router.post('/discardChanges', adminOnly, asyncHandler(visitDetailsController.discardChanges));
+
 /* PUT /api/visitDetails/updateIsEnabled/:id — { isEnabled } */
 router.put('/updateIsEnabled/:id', adminOnly, asyncHandler(visitDetailsController.updateIsEnabled));
 

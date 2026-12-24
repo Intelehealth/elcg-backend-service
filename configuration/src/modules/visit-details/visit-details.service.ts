@@ -3,6 +3,7 @@ import { sequelize } from '@/db/sequelize';
 import { HttpError } from '@/middleware/error-handler';
 import * as visitDetailsRepository from '@/modules/visit-details/visit-details.repository';
 import * as configRepository from '@/modules/config/config.repository';
+import { discardSectionChanges } from '@/modules/config/config.service';
 import * as auditTrailRepository from '@/modules/audit-trail/audit-trail.repository';
 import { AUDIT_ACTIVITY, type AuditActivity } from '@/modules/audit-trail/audit-trail.model';
 import { canonicalJson } from '@/utils/canonical-json';
@@ -292,5 +293,18 @@ export async function updateOptionOrder(
     AUDIT_ACTIVITY.VISIT_DETAILS_OPTION_ORDER_UPDATED,
     `Reordered the options of "${field.name}" visit details field.`,
     (transaction) => visitDetailsRepository.updateById(id, { options: next }, transaction),
+  );
+}
+
+/**
+ * Discard Changes: the fields back to the last published version, or to the seeded ones
+ * before the first publish (see `discardSectionChanges`).
+ */
+export async function discardChanges(actor: AuditActor): Promise<void> {
+  await discardSectionChanges(
+    VISIT_DETAILS_BUNDLE_KEY,
+    buildBundleValue,
+    actor,
+    'Discarded the unpublished pregnancy details changes.',
   );
 }

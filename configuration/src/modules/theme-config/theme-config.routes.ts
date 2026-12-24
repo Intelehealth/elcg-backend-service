@@ -6,6 +6,7 @@ import * as themeConfigController from '@/modules/theme-config/theme-config.cont
 import {
   slideImageUpload,
   themeImageUpload,
+  themeSaveUpload,
 } from '@/modules/theme-config/theme-config.upload';
 
 /**
@@ -31,6 +32,12 @@ router.put(
   themeImageUpload,
   asyncHandler(themeConfigController.updateThemeConfig),
 );
+
+/* PUT /api/themeConfig/save — several keys at once: text fields, helpTourConfig as JSON text, a file per image key */
+router.put('/save', adminOnly, themeSaveUpload, asyncHandler(themeConfigController.save));
+
+/* POST /api/themeConfig/discardChanges — back to the last published branding */
+router.post('/discardChanges', adminOnly, asyncHandler(themeConfigController.discardChanges));
 
 /* PUT /api/themeConfig/uploadImage — multipart { file }: a slide image, saved later */
 router.put(

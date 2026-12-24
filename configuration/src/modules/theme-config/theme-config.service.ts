@@ -7,6 +7,7 @@ import { logger } from '@/utils/logger';
 import { PUBLIC_DIR, resolveInside, toPublicPath } from '@/utils/public-dir';
 import * as themeConfigRepository from '@/modules/theme-config/theme-config.repository';
 import * as configRepository from '@/modules/config/config.repository';
+import { getPublishedValue } from '@/modules/config/config.service';
 import * as auditTrailRepository from '@/modules/audit-trail/audit-trail.repository';
 import { AUDIT_ACTIVITY } from '@/modules/audit-trail/audit-trail.model';
 import {
@@ -21,6 +22,7 @@ import {
 import type { AuditActor } from '@/modules/audit-trail/audit-trail.repository';
 import type { ThemeConfig } from '@/modules/theme-config/theme-config.model';
 import type {
+  SaveTheme,
   Slide,
   ThemeConfigBundleItem,
   ThemeConfigItem,
@@ -50,14 +52,42 @@ export function discardUpload(file?: Express.Multer.File): void {
   });
 }
 
-/** Deletes an earlier upload a key no longer points to. Bundled defaults stay. */
-function removeReplacedImage(publicPath: string | null): void {
-  if (!publicPath) return;
-  const abs = resolveInside(IMAGES_DIR, publicPath);
-  if (!abs || isDefaultImage(abs) || !fs.existsSync(abs)) return;
-  fs.promises.unlink(abs).catch((err: unknown) => {
-    logger.warn({ err, path: abs }, 'Could not remove replaced theme image');
-  });
+/**
+ * The images the last published branding uses, which the apps still load. Null when
+ * that bundle cannot be read: then no image is safe to delete.
+ */
+async function publishedImages(): Promise<Set<string> | null> {
+  try {
+    const published = await getPublishedValue(THEME_CONFIG_BUNDLE_KEY);
+    const items = published.found && Array.isArray(published.value) ? published.value : [];
+    return new Set(
+      (items as ThemeConfigBundleItem[])
+        .filter((item) => IMAGE_KEYS.has(item.key) && typeof item.value === 'string')
+        .map((item) => item.value as string),
+    );
+  } catch (err) {
+    logger.warn({ err }, 'Could not read the published theme images; keeping replaced images');
+    return null;
+  }
+}
+
+/**
+ * Deletes earlier uploads the keys no longer point to. Bundled defaults stay, and so
+ * does an image the published branding still uses (the apps load it, and discarding
+ * the changes brings it back).
+ */
+async function removeReplacedImages(publicPaths: Array<string | null>): Promise<void> {
+  const paths = publicPaths.filter((p): p is string => Boolean(p));
+  if (!paths.length) return;
+  const published = await publishedImages();
+  if (!published) return;
+  for (const publicPath of paths) {
+    const abs = resolveInside(IMAGES_DIR, publicPath);
+    if (!abs || isDefaultImage(abs) || published.has(publicPath) || !fs.existsSync(abs)) continue;
+    fs.promises.unlink(abs).catch((err: unknown) => {
+      logger.warn({ err, path: abs }, 'Could not remove replaced theme image');
+    });
+  }
 }
 
 /** Deletes every slide image not in `keep`, except the bundled defaults (as IH). */
@@ -106,18 +136,19 @@ async function buildBundleThemeConfig(
 }
 
 /**
- * Stores one key, rewrites the bundle's `themeConfig` entry (unpublished) and writes the
+ * Stores the keys, rewrites the bundle's `themeConfig` entry (unpublished) and writes one
  * audit entry, all in one transaction. The bundle is read inside the transaction so it
- * sees the new value.
+ * sees the new values.
  */
-async function saveThemeValue(
-  key: string,
-  value: string,
+async function saveThemeValues(
+  changes: Array<[key: string, value: string]>,
   actor: AuditActor,
   description: string,
 ): Promise<void> {
   await sequelize.transaction(async (transaction) => {
-    await themeConfigRepository.updateValue(key, value, transaction);
+    for (const [key, value] of changes) {
+      await themeConfigRepository.updateValue(key, value, transaction);
+    }
     const bundle = await buildBundleThemeConfig(transaction);
     await configRepository.updateConfigValue(
       THEME_CONFIG_BUNDLE_KEY,
@@ -172,15 +203,133 @@ export async function updateThemeConfig(
       value = input.value;
     }
 
-    await saveThemeValue(input.key, value, actor, `Updated "${input.key}" in theme config.`);
+    await saveThemeValues([[input.key, value]], actor, `Updated "${input.key}" in theme config.`);
   } catch (err) {
     /* Nothing points at the upload yet, so it can go. */
     discardUpload(file);
     throw err;
   }
 
-  if (file) removeReplacedImage(current.value);
+  if (file) await removeReplacedImages([current.value]);
   return (await themeConfigRepository.findByKey(input.key)) as ThemeConfig;
+}
+
+/** The help tour as stored: any JSON, stringified as IH stores it. */
+function toStoredHelpTour(text: string): string {
+  try {
+    return JSON.stringify(JSON.parse(text));
+  } catch {
+    throw new HttpError(400, 'THEME_CONFIG_INVALID_VALUE', '"helpTourConfig" must be JSON');
+  }
+}
+
+/**
+ * Saves several keys at once, as the White Labelling screen's Save does: the text keys
+ * given, the help tour, and an uploaded file per image key. One transaction and one
+ * audit entry; nothing is stored when any value is invalid, and any failure deletes
+ * the uploads. The images they replace are then deleted unless still published.
+ */
+export async function saveTheme(
+  input: SaveTheme,
+  files: Partial<Record<string, Express.Multer.File>>,
+  actor: AuditActor,
+): Promise<ThemeConfigItem[]> {
+  const uploads = Object.values(files).filter((file): file is Express.Multer.File =>
+    Boolean(file),
+  );
+  let replaced: Array<string | null>;
+  try {
+    const changes: Array<[string, string]> = [];
+    for (const [key, value] of Object.entries(input)) {
+      if (value === undefined) continue;
+      if (key === THEME_KEY.HELP_TOUR_CONFIG) {
+        changes.push([key, toStoredHelpTour(value)]);
+      } else {
+        assertValidValue(key, value);
+        changes.push([key, value]);
+      }
+    }
+    for (const [key, file] of Object.entries(files)) {
+      if (!file) continue;
+      if (!IMAGE_KEYS.has(key)) {
+        throw new HttpError(400, 'THEME_CONFIG_INVALID_VALUE', `"${key}" does not take a file`);
+      }
+      changes.push([key, toPublicPath(file.path)]);
+    }
+    if (!changes.length) {
+      throw new HttpError(400, 'NOTHING_TO_SAVE', 'There are no changes to save');
+    }
+
+    const current = new Map(
+      (await themeConfigRepository.findAll()).map((row) => [row.key, row.value]),
+    );
+    const unknown = changes.filter(([key]) => !current.has(key)).map(([key]) => key);
+    if (unknown.length) {
+      throw new HttpError(404, 'THEME_CONFIG_NOT_FOUND', `Config not Found: ${unknown.join(', ')}`);
+    }
+    replaced = Object.keys(files).map((key) => current.get(key) ?? null);
+
+    const keys = changes.map(([key]) => `"${key}"`).join(', ');
+    await saveThemeValues(changes, actor, `Updated ${keys} in theme config.`);
+  } catch (err) {
+    uploads.forEach((file) => discardUpload(file));
+    throw err;
+  }
+
+  await removeReplacedImages(replaced);
+  return getAll();
+}
+
+/** A published `{ key, value }` as `theme_config.value` stores it. */
+function toStoredValue(item: ThemeConfigBundleItem): string {
+  return typeof item.value === 'string' ? item.value : JSON.stringify(item.value);
+}
+
+/**
+ * Discards every unpublished branding change: each key goes back to the value the last
+ * publish shipped, and the bundle entry to that publish's, marked published again. The
+ * uploads only the discarded changes used are deleted. Refused when nothing is pending,
+ * or the branding has never been published (there is nothing to go back to).
+ */
+export async function discardChanges(actor: AuditActor): Promise<void> {
+  const entry = await configRepository.findConfigByKey(THEME_CONFIG_BUNDLE_KEY);
+  if (!entry || entry.published) {
+    throw new HttpError(400, 'NOTHING_TO_DISCARD', 'There are no unpublished changes to discard');
+  }
+  const published = await getPublishedValue(THEME_CONFIG_BUNDLE_KEY);
+  if (!published.found || !Array.isArray(published.value)) {
+    throw new HttpError(
+      400,
+      'NOTHING_PUBLISHED',
+      'The branding has not been published yet, so there is nothing to go back to',
+    );
+  }
+  const items = published.value as ThemeConfigBundleItem[];
+
+  const rows = await themeConfigRepository.findAll();
+  const keys = new Set(rows.map((row) => row.key));
+  const restored = items.filter((item) => keys.has(item.key));
+
+  await sequelize.transaction(async (transaction) => {
+    for (const item of restored) {
+      await themeConfigRepository.updateValue(item.key, toStoredValue(item), transaction);
+    }
+    await configRepository.restoreConfigValue(
+      THEME_CONFIG_BUNDLE_KEY,
+      JSON.stringify(items),
+      transaction,
+    );
+    await auditTrailRepository.record(
+      actor,
+      AUDIT_ACTIVITY.THEME_CONFIG_DISCARDED,
+      'Discarded the unpublished theme config changes.',
+      transaction,
+    );
+  });
+
+  await removeReplacedImages(
+    rows.filter((row) => IMAGE_KEYS.has(row.key)).map((row) => row.value),
+  );
 }
 
 /** A slide image, stored for a later `updateImagesText`. */
@@ -205,9 +354,8 @@ export function describeSlideUpload(file?: Express.Multer.File) {
 export async function updateImagesText(data: Slide[], actor: AuditActor): Promise<void> {
   if (!data.length) return;
 
-  await saveThemeValue(
-    THEME_KEY.IMAGES_WITH_TEXT,
-    JSON.stringify(data),
+  await saveThemeValues(
+    [[THEME_KEY.IMAGES_WITH_TEXT, JSON.stringify(data)]],
     actor,
     'Updated Images with Text in theme config.',
   );
@@ -216,9 +364,8 @@ export async function updateImagesText(data: Slide[], actor: AuditActor): Promis
 
 /** Replaces the help tour with any JSON, stored stringified as IH does. */
 export async function updateHelpTourConfig(helpTour: unknown, actor: AuditActor): Promise<void> {
-  await saveThemeValue(
-    THEME_KEY.HELP_TOUR_CONFIG,
-    JSON.stringify(helpTour),
+  await saveThemeValues(
+    [[THEME_KEY.HELP_TOUR_CONFIG, JSON.stringify(helpTour)]],
     actor,
     'Updated Help Tour in theme config.',
   );

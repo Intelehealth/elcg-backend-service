@@ -38,6 +38,17 @@ describe('requireAuth with auth-gateway access tokens', () => {
     expect(res.body).toMatchObject({ userId: 'user-1', name: 'testadmin', roles: ['Nurse'] });
   });
 
+  it("names the user by the token's first and last name, else its username", async () => {
+    const named = sign(
+      { typ: 'access', username: 'admin', role: 'Admin', name: 'Sakshi Patil' },
+      'u-2',
+    );
+    expect((await get('/me', named)).body).toMatchObject({ userId: 'u-2', name: 'Sakshi Patil' });
+
+    const blank = sign({ typ: 'access', username: 'admin', role: 'Admin', name: '  ' }, 'u-2');
+    expect((await get('/me', blank)).body).toMatchObject({ name: 'admin' });
+  });
+
   it.each([
     ['a refresh token', signTestToken('Admin', 'refresh')],
     ['a password-reset token', signTestToken('Admin', 'password_reset')],

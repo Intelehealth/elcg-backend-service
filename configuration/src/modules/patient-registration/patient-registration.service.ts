@@ -3,6 +3,7 @@ import { sequelize } from '@/db/sequelize';
 import { HttpError } from '@/middleware/error-handler';
 import * as patientRegistrationRepository from '@/modules/patient-registration/patient-registration.repository';
 import * as configRepository from '@/modules/config/config.repository';
+import { discardSectionChanges } from '@/modules/config/config.service';
 import * as auditTrailRepository from '@/modules/audit-trail/audit-trail.repository';
 import { AUDIT_ACTIVITY, type AuditActivity } from '@/modules/audit-trail/audit-trail.model';
 import { canonicalJson } from '@/utils/canonical-json';
@@ -357,5 +358,18 @@ export async function updateLabel(id: number, label: FieldLabel, actor: AuditAct
     AUDIT_ACTIVITY.PATIENT_REGISTRATION_FIELD_LABEL_UPDATED,
     `Old label ${JSON.stringify(field.label)} New label ${JSON.stringify(label)} for "${field.name}" patient registration field.`,
     (transaction) => patientRegistrationRepository.updateFieldById(id, { label }, transaction),
+  );
+}
+
+/**
+ * Discard Changes: the fields back to the last published version, or to the seeded ones
+ * before the first publish (see `discardSectionChanges`).
+ */
+export async function discardChanges(actor: AuditActor): Promise<void> {
+  await discardSectionChanges(
+    PATIENT_REGISTRATION_BUNDLE_KEY,
+    buildBundleValue,
+    actor,
+    'Discarded the unpublished patient registration changes.',
   );
 }

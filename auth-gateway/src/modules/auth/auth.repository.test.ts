@@ -632,3 +632,32 @@ describe('isProviderAttributeTaken', () => {
     await expect(isProviderAttributeTaken('emailId', 'a@b.com', 'p-1')).resolves.toBe(false);
   });
 });
+
+describe('loadIdentity — full name (the access token\'s name)', () => {
+  it('is the preferred name\'s first and last name, without the middle name', async () => {
+    const user = buildUser();
+    user.person!.names = [
+      { preferred: false, givenName: 'Old', familyName: 'Name', display: 'Old Name' } as never,
+      { preferred: true, givenName: 'Sakshi', middleName: 'V', familyName: 'Patil', display: 'Sakshi V Patil' } as never,
+    ];
+
+    const identity = await loadIdentity(user);
+
+    expect(identity.fullName).toBe('Sakshi Patil');
+    expect(identity.display).toBe('Sakshi V Patil');
+  });
+
+  it('is the first name alone when there is no last name', async () => {
+    const user = buildUser();
+    user.person!.names = [{ preferred: true, givenName: ' Super ', familyName: '  ', display: 'Super' } as never];
+
+    expect((await loadIdentity(user)).fullName).toBe('Super');
+  });
+
+  it('falls back to the login handle without a name', async () => {
+    const user = buildUser();
+    user.person!.names = [];
+
+    expect((await loadIdentity(user)).fullName).toBe('nurse01');
+  });
+});

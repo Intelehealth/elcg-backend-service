@@ -12,7 +12,7 @@ import { logger } from '@/utils/logger';
  *
  * Claims of an access token minted by auth-gateway (`signAccessToken`), kept in sync with
  * its `AccessTokenClaims` by hand as portal does: `sub` is the OpenMRS user uuid, `role`
- * the user's first OpenMRS role, `roles` all of them.
+ * the user's first OpenMRS role, `roles` all of them, `name` the user's first and last name.
  */
 export interface JwtClaims {
   sub: string;
@@ -26,11 +26,14 @@ export interface JwtClaims {
   role: string;
   /** Every OpenMRS role; absent from tokens issued before auth-gateway added it. */
   roles?: string[];
+  /** First and last name; absent from tokens issued before auth-gateway added it. */
+  name?: string;
 }
 
 /** The signed-in user, as the routes use it. */
 export interface RequestUser {
   userId: string;
+  /** Who the user is in `publishedBy` and audit entries: first and last name, else the username. */
   name: string;
   roles: string[];
   jti: string;
@@ -47,7 +50,7 @@ declare module 'express-serve-static-core' {
 function toRequestUser(claims: JwtClaims): RequestUser {
   return {
     userId: claims.sub,
-    name: claims.username,
+    name: (typeof claims.name === 'string' && claims.name.trim()) || claims.username,
     roles: Array.isArray(claims.roles) ? claims.roles : claims.role ? [claims.role] : [],
     jti: claims.jti,
     exp: claims.exp,

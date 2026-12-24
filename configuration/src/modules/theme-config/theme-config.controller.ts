@@ -3,6 +3,7 @@ import * as themeConfigService from '@/modules/theme-config/theme-config.service
 import { actorFrom } from '@/utils/request-actor';
 import {
   DeleteImageSchema,
+  SaveThemeSchema,
   UpdateHelpTourSchema,
   UpdateImagesTextSchema,
   UpdateThemeConfigSchema,
@@ -22,6 +23,30 @@ export async function updateThemeConfig(req: Request, res: Response): Promise<vo
   }
   const data = await themeConfigService.updateThemeConfig(parsed.data, actorFrom(req), req.file);
   res.status(200).json({ success: true, data });
+}
+
+/** The `save` uploads by key: multer's `{ logo: [file] }` as `{ logo: file }`. */
+function uploadsByKey(req: Request): Record<string, Express.Multer.File> {
+  const files = (req.files ?? {}) as Record<string, Express.Multer.File[]>;
+  return Object.fromEntries(Object.entries(files).map(([key, [file]]) => [key, file]));
+}
+
+/** `PUT /api/themeConfig/save`, JSON or multipart with a file per image key */
+export async function save(req: Request, res: Response): Promise<void> {
+  const files = uploadsByKey(req);
+  const parsed = SaveThemeSchema.safeParse(req.body);
+  if (!parsed.success) {
+    Object.values(files).forEach((file) => themeConfigService.discardUpload(file));
+    throw parsed.error;
+  }
+  const themeConfig = await themeConfigService.saveTheme(parsed.data, files, actorFrom(req));
+  res.status(200).json({ success: true, themeConfig });
+}
+
+/** `POST /api/themeConfig/discardChanges` */
+export async function discardChanges(req: Request, res: Response): Promise<void> {
+  await themeConfigService.discardChanges(actorFrom(req));
+  res.status(200).json({ success: true });
 }
 
 /** `PUT /api/themeConfig/uploadImage`, multipart `file` */

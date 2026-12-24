@@ -20,6 +20,13 @@ router.use(requireAuth);
 /* GET /api/pr/all — the registration as published, with admin details */
 router.get('/all', asyncHandler(patientRegistrationController.getAll));
 
+/* POST /api/pr/discardChanges — back to the last published version (the seeded one before a publish) */
+router.post(
+  '/discardChanges',
+  adminOnly,
+  asyncHandler(patientRegistrationController.discardChanges),
+);
+
 /* PUT /api/pr/updateIsEnabled/:id — { isEnabled } */
 router.put(
   '/updateIsEnabled/:id',
