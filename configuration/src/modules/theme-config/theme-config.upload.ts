@@ -4,6 +4,7 @@ import multer from 'multer';
 import { env } from '@/config/env';
 import { HttpError } from '@/middleware/error-handler';
 import { IMAGES_DIR, SLIDES_DIR } from '@/modules/theme-config/theme-config.service';
+import { IMAGE_KEYS } from '@/modules/theme-config/theme-config.dto';
 
 /** Accepted image types and the extension each is stored with. */
 const IMAGE_EXTENSIONS: Readonly<Record<string, string>> = {
@@ -34,7 +35,11 @@ const imageFilter: multer.Options['fileFilter'] = (_req, file, cb) => {
  * never from the client's file name, and nothing from the request reaches the path
  * unchecked. IH built the name from `req.body.key` as sent.
  */
-function imageUpload(dir: string, prefixFor: (req: Request) => string): RequestHandler {
+function imageMulter(
+  dir: string,
+  prefixFor: (req: Request, file: Express.Multer.File) => string,
+  files: number,
+): multer.Multer {
   return multer({
     storage: multer.diskStorage({
       destination: (_req, _file, cb) => {
@@ -42,12 +47,16 @@ function imageUpload(dir: string, prefixFor: (req: Request) => string): RequestH
         cb(null, dir);
       },
       filename: (req, file, cb) => {
-        cb(null, `${prefixFor(req)}-${Date.now()}.${IMAGE_EXTENSIONS[file.mimetype]}`);
+        cb(null, `${prefixFor(req, file)}-${Date.now()}.${IMAGE_EXTENSIONS[file.mimetype]}`);
       },
     }),
     fileFilter: imageFilter,
-    limits: { fileSize: env.UPLOAD_MAX_BYTES, files: 1 },
-  }).single('file');
+    limits: { fileSize: env.UPLOAD_MAX_BYTES, files },
+  });
+}
+
+function imageUpload(dir: string, prefixFor: (req: Request) => string): RequestHandler {
+  return imageMulter(dir, prefixFor, 1).single('file');
 }
 
 /** Turns multer's own errors (size, field name) into the service's error envelope. */
@@ -66,6 +75,16 @@ function withUploadErrors(upload: RequestHandler): RequestHandler {
 
 /** `updateThemeConfig`: an optional logo / thumbnail / splash image in `file`. */
 export const themeImageUpload = withUploadErrors(imageUpload(IMAGES_DIR, themeImagePrefix));
+
+/**
+ * `save`: at most one file per image key, in a part named after the key (`logo`, …) and
+ * stored as `<key>-<ms>.<ext>`. A part with any other name is refused (400).
+ */
+export const themeSaveUpload = withUploadErrors(
+  imageMulter(IMAGES_DIR, (_req, file) => file.fieldname, IMAGE_KEYS.size).fields(
+    [...IMAGE_KEYS].map((name) => ({ name, maxCount: 1 })),
+  ),
+);
 
 /** `uploadImage`: a login-carousel slide in `file`. */
 export const slideImageUpload = withUploadErrors(imageUpload(SLIDES_DIR, () => 'slide'));

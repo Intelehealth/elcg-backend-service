@@ -55,6 +55,27 @@ export const UpdateThemeConfigSchema = z.object({
 });
 export type UpdateThemeConfig = z.infer<typeof UpdateThemeConfigSchema>;
 
+const themeText = z.string().max(10_000).optional();
+
+/**
+ * `PUT /api/themeConfig/save`, sent as JSON or as multipart: the text keys being changed,
+ * the help tour as JSON text, and image keys as files (`logo`, `thumbnailLogo`,
+ * `splashLogo`). Every key is optional; at least one value or file is required.
+ */
+export const SaveThemeSchema = z
+  .object({
+    appName: themeText,
+    primaryColor: themeText,
+    secondaryColor: themeText,
+    primaryDarkColor: themeText,
+    showPoweredByLogo: themeText,
+    printHeader: themeText,
+    printFooter: themeText,
+    helpTourConfig: z.string().max(1_000_000).optional(),
+  })
+  .strict();
+export type SaveTheme = z.infer<typeof SaveThemeSchema>;
+
 /** One login-carousel slide, as IH stores it. */
 export const SlideSchema = z.object({
   text: z.string().max(500),

@@ -13,6 +13,7 @@ it unpublished. Apps see it after `POST /api/config/publish`, in
 | Endpoint | Auth | Body | Returns |
 |---|---|---|---|
 | `GET /api/pr/all` | Bearer | | `{ registration: { sections: [...] } }`, each field with `id`, `name`, `isLocked`, `platform`, timestamps |
+| `POST /api/pr/discardChanges` | Admin | | `{ success: true }`; the fields back to the last published version, or the seeded ones before a publish (see the config README's Discard Changes). `400 NOTHING_TO_DISCARD`, `400 NO_BASELINE` |
 | `PUT /api/pr/updateIsEnabled/:id` | Admin | `{ isEnabled }` | `{ success: true }` |
 | `PUT /api/pr/updateIsMandatory/:id` | Admin | `{ isMandatory }` | `{ success: true }` |
 | `PUT /api/pr/updateIsEditable/:id` | Admin | `{ isEditable }` | `{ success: true }` |

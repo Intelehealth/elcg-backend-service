@@ -3,6 +3,7 @@ import { sequelize } from '@/db/sequelize';
 import { HttpError } from '@/middleware/error-handler';
 import * as stage4Repository from '@/modules/stage4/stage4.repository';
 import * as configRepository from '@/modules/config/config.repository';
+import { discardSectionChanges } from '@/modules/config/config.service';
 import * as auditTrailRepository from '@/modules/audit-trail/audit-trail.repository';
 import { AUDIT_ACTIVITY, type AuditActivity } from '@/modules/audit-trail/audit-trail.model';
 import { canonicalJson } from '@/utils/canonical-json';
@@ -372,5 +373,18 @@ export async function updateOption(
     AUDIT_ACTIVITY.STAGE4_OPTION_UPDATED,
     `Old option ${JSON.stringify(result.before)} New option ${JSON.stringify(result.after)} for "${field.name}" stage 4 field.`,
     (transaction) => stage4Repository.updateFieldById(id, { options: result.options }, transaction),
+  );
+}
+
+/**
+ * Discard Changes: the fields back to the last published version, or to the seeded ones
+ * before the first publish (see `discardSectionChanges`).
+ */
+export async function discardChanges(actor: AuditActor): Promise<void> {
+  await discardSectionChanges(
+    STAGE4_BUNDLE_KEY,
+    buildBundleValue,
+    actor,
+    'Discarded the unpublished Stage 4 changes.',
   );
 }

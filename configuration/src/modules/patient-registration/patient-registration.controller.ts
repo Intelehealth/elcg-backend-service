@@ -16,6 +16,12 @@ export async function getAll(_req: Request, res: Response): Promise<void> {
   res.status(200).json({ registration: await patientRegistrationService.getAll() });
 }
 
+/** `POST /api/pr/discardChanges` */
+export async function discardChanges(req: Request, res: Response): Promise<void> {
+  await patientRegistrationService.discardChanges(actorFrom(req));
+  res.status(200).json({ success: true });
+}
+
 /** `PUT /api/pr/updateIsEnabled/:id` */
 export async function updateIsEnabled(req: Request, res: Response): Promise<void> {
   const { id } = FieldIdParam.parse(req.params);

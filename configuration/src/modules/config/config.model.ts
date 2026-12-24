@@ -16,6 +16,9 @@ import { CONFIG_VALUE_TYPES, type ConfigValueType } from '@/modules/config/confi
  * the key's current value, null until it is first published.
  *
  * `value` holds text; `type` says how to parse it into the bundle (see `parseValue`).
+ * `baseline` is what a field section's Discard goes back to: the section's rows (see
+ * `section-tables.ts`) as the seed set them, then as the key's last publish shipped them.
+ * Null for keys without a Discard of their own.
  */
 export class DicConfig extends Model<
   InferAttributes<DicConfig>,
@@ -26,6 +29,7 @@ export class DicConfig extends Model<
   declare value: string | null;
   declare type: ConfigValueType;
   declare defaultValue: string | null;
+  declare baseline: CreationOptional<string | null>;
   declare published: CreationOptional<boolean>;
   declare publishId: CreationOptional<number | null>;
   declare createdAt: CreationOptional<Date>;
@@ -40,6 +44,7 @@ DicConfig.init(
     value: { type: DataTypes.TEXT, allowNull: true },
     type: { type: DataTypes.ENUM(...CONFIG_VALUE_TYPES), allowNull: false },
     defaultValue: { type: DataTypes.TEXT, allowNull: true },
+    baseline: { type: DataTypes.TEXT, allowNull: true },
     published: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
     publishId: { type: DataTypes.INTEGER, allowNull: true },
     createdAt: DataTypes.DATE,

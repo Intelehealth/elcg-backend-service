@@ -7,6 +7,7 @@ import { DicConfig } from '@/modules/config/config.model';
 import { AuditTrail } from '@/modules/audit-trail/audit-trail.model';
 import { Stage3Field } from '@/modules/stage3/stage3.model';
 import { adminAuth, nurseAuth } from '../../../tests/helpers/tokens';
+import { describeDiscardChanges } from '../../../tests/helpers/discard';
 import { allFields, findField } from '../../../tests/helpers/fields';
 
 type Seeder = { up: (queryInterface: QueryInterface) => Promise<void> };
@@ -401,3 +402,5 @@ describe('publish', () => {
     );
   });
 });
+
+describeDiscardChanges(app, '/api/stage3', 'screens.stage3');

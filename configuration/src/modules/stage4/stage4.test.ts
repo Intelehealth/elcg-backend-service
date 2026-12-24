@@ -8,6 +8,7 @@ import { AuditTrail } from '@/modules/audit-trail/audit-trail.model';
 import { Stage4Field } from '@/modules/stage4/stage4.model';
 import { RANGE_GUARDRAILS, rangeValidationSchema } from '@/modules/stage4/stage4.dto';
 import { adminAuth, nurseAuth } from '../../../tests/helpers/tokens';
+import { describeDiscardChanges } from '../../../tests/helpers/discard';
 import { allFields, findField } from '../../../tests/helpers/fields';
 
 type Seeder = { up: (queryInterface: QueryInterface) => Promise<void> };
@@ -397,3 +398,5 @@ describe('publish', () => {
     );
   });
 });
+
+describeDiscardChanges(app, '/api/stage4', 'screens.stage4');

@@ -23,6 +23,8 @@ import {
 export interface OpenmrsIdentity {
   user: OpenmrsUser;
   display: string;
+  /** First and last name (preferred name), or the login handle without one: the token's `name`. */
+  fullName: string;
   personUuid: string;
   gender: string | null;
   birthdate: string | null;
@@ -98,6 +100,21 @@ function pickDisplayName(user: OpenmrsUser): string {
   const display = chosen?.display.trim();
   // Fall back to the login handle rather than returning an empty string.
   return display && display.length > 0 ? display : (user.username ?? user.systemId);
+}
+
+/**
+ * First and last name from the preferred name (no middle name), as other services show
+ * who did something (configuration's `publishedBy`, audit entries). Falls back to the
+ * login handle, like the display name.
+ */
+function pickFullName(user: OpenmrsUser): string {
+  const names = user.person?.names ?? [];
+  const chosen = names.find((name) => name.preferred) ?? names[0];
+  const fullName = [chosen?.givenName, chosen?.familyName]
+    .map((part) => part?.trim())
+    .filter((part): part is string => Boolean(part))
+    .join(' ');
+  return fullName.length > 0 ? fullName : (user.username ?? user.systemId);
 }
 
 async function findRoles(userId: number): Promise<string[]> {
@@ -410,6 +427,7 @@ export async function loadIdentity(user: OpenmrsUser): Promise<OpenmrsIdentity> 
   return {
     user,
     display,
+    fullName: pickFullName(user),
     personUuid,
     gender,
     birthdate,

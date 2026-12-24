@@ -16,6 +16,12 @@ export async function getAll(_req: Request, res: Response): Promise<void> {
   res.status(200).json({ stage4: await stage4Service.getAll() });
 }
 
+/** `POST /api/stage4/discardChanges` */
+export async function discardChanges(req: Request, res: Response): Promise<void> {
+  await stage4Service.discardChanges(actorFrom(req));
+  res.status(200).json({ success: true });
+}
+
 /** `PUT /api/stage4/updateIsEnabled/:id` */
 export async function updateIsEnabled(req: Request, res: Response): Promise<void> {
   const { id } = FieldIdParam.parse(req.params);

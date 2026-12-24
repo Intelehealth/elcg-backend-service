@@ -8,6 +8,7 @@ import { AuditTrail } from '@/modules/audit-trail/audit-trail.model';
 import { VisitDetailsField } from '@/modules/visit-details/visit-details.model';
 import { FIELD_VALIDATION_SCHEMAS } from '@/modules/visit-details/visit-details.dto';
 import { adminAuth, nurseAuth } from '../../../tests/helpers/tokens';
+import { describeDiscardChanges } from '../../../tests/helpers/discard';
 import { allFields, findField } from '../../../tests/helpers/fields';
 
 type Seeder = { up: (queryInterface: QueryInterface) => Promise<void> };
@@ -321,3 +322,5 @@ describe('publish', () => {
     );
   });
 });
+
+describeDiscardChanges(app, '/api/visitDetails', 'screens.visitDetails');

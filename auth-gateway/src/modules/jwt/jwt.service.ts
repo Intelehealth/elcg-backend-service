@@ -21,6 +21,11 @@ export interface AccessTokenClaims extends JwtPayload {
    * issued before this claim existed.
    */
   roles?: string[];
+  /**
+   * The user's first and last name, for services that show who did something
+   * (configuration's `publishedBy`). Absent from tokens issued before this claim existed.
+   */
+  name?: string;
 }
 
 export interface RefreshTokenClaims extends JwtPayload {
@@ -91,9 +96,10 @@ export function signAccessToken(user: {
   username: string;
   role: string;
   roles: string[];
+  name: string;
 }): IssuedToken {
   return sign(
-    { typ: 'access', username: user.username, role: user.role, roles: user.roles },
+    { typ: 'access', username: user.username, role: user.role, roles: user.roles, name: user.name },
     user.uuid,
     uuidv4(),
     env.JWT_ACCESS_TTL_SECONDS,

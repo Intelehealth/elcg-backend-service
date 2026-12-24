@@ -13,6 +13,8 @@ unpublished. Apps see it after `POST /api/config/publish`, in
 |---|---|---|---|
 | `GET /api/themeConfig/all` | Bearer | | `{ themeConfig: [{ key, value }] }` (slides parsed) |
 | `PUT /api/themeConfig/updateThemeConfig` | Admin | `{ key, value }`, or multipart `key` + `file` | `{ success, data: ThemeConfig }` |
+| `PUT /api/themeConfig/save` | Admin | text keys, `helpTourConfig` as JSON text, and a file per image key (`logo`, `thumbnailLogo`, `splashLogo`); JSON or multipart | `{ success, themeConfig: [{ key, value }] }` |
+| `POST /api/themeConfig/discardChanges` | Admin | | `{ success }` |
 | `PUT /api/themeConfig/uploadImage` | Admin | multipart `file` | `{ success, data: { …, imagePath } }` |
 | `PUT /api/themeConfig/updateImagesText` | Admin | `{ data: [{ text, image }] }` | `{ success }` |
 | `PUT /api/themeConfig/updateHelpTour` | Admin | `{ helpTourConfig }` (any JSON) | `{ success }` |
@@ -30,7 +32,7 @@ clients prefix them with the config service URL. Images are served without a tok
 | `primaryColor` | colour | `#2E1E91` | both |
 | `secondaryColor` | colour | `#FD8C3E` | both |
 | `imagesWithText` | JSON, via `updateImagesText` | `[]` | both |
-| `helpTourConfig` | JSON, via `updateHelpTour` | `[]` | web |
+| `helpTourConfig` | JSON, via `updateHelpTour` | the eZazi doctor portal's 9-step tour | web |
 | `appName` | text | `Ezazi` | both |
 | `primaryDarkColor` | colour | `#241871` | both |
 | `splashLogo` | image | `assets/images/default-splash-logo.png` | mobile |
@@ -42,6 +44,9 @@ are what eZazi brands that IH has no key for: they
 replace the build-time `clientConfig` values (`displayName`, `theme.primaryDark`,
 `assets.splashLogo`, `branding.showPoweredByLogo`) and the print header and footer.
 Seeded values are the eZazi `default` client; see `src/db/seed-data/theme-config.cjs`.
+The help tour is seeded with the eZazi doctor portal's tour (`ezazi_dev_master`'s
+`startTour()` sentences), as steps `{ content, title?, target? }` whose `target` is a CSS
+selector on the web dashboard. The Phase 1 contract JSON has `[]` here.
 
 In the bundle, `themeConfig` is an array of `{ key, value, defaultValue }`, as IH
 publishes it: an empty value falls back to its default, the slides are an array, and
@@ -63,8 +68,22 @@ Requests and responses have IH's shape apart from these:
 - **Uploads**: PNG, JPEG, WebP or SVG only (`415`), at most `UPLOAD_MAX_BYTES` (`413`).
   The file name is `<key>-<ms>.<ext>` with the extension taken from the MIME type; an
   unsafe key becomes `image`. IH built the name from the key as sent.
-- **A replaced upload is deleted, a default image never is.** IH deleted the file the
-  key pointed to before, which removed `default-logo.png` on the first logo upload.
+- **A replaced upload is deleted, a default image never is**, and neither is one the
+  last published branding uses (the apps still load it, and `discardChanges` brings it
+  back). IH deleted the file the key pointed to before, which removed `default-logo.png`
+  on the first logo upload, and broke the published logo until the next publish. An
+  image left behind this way is not cleaned up once a later publish stops using it.
+- **`save` is not in IH**: the White Labelling screen's one Save. It stores every key it
+  is sent in one transaction with one audit entry, or nothing when any value is invalid
+  (and then deletes the uploads). Text keys are checked as in `updateThemeConfig`; the
+  help tour may be any JSON; an unknown field is `400 VALIDATION_ERROR`, a file in a
+  part that is not an image key `400 LIMIT_UNEXPECTED_FILE`, nothing at all
+  `400 NOTHING_TO_SAVE`.
+- **`discardChanges` is not in IH**: every key goes back to the value the last publish
+  shipped, the bundle entry to that publish's and marked published again (audited as
+  `THEME CONFIG DISCARDED`), and uploads only the discarded changes used are deleted.
+  `400 NOTHING_TO_DISCARD` when nothing is pending, `400 NOTHING_PUBLISHED` when the
+  branding was never published.
 - **Values are checked**: colours must be `#RRGGBB`, `showPoweredByLogo` must be
   `true`/`false`, image keys take a file or a path under `assets/images`, and only
   image keys accept a file. `imagesWithText` and `helpTourConfig` change only

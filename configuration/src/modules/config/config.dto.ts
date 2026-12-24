@@ -44,6 +44,9 @@ export const NOTHING_TO_PUBLISH = 'There are no any changes to publish';
 export const NOTHING_PUBLISHED = 'There are no any published config';
 
 export const UNKNOWN_CONFIG_KEY = 'Unknown config key';
+export const NOTHING_TO_DISCARD = 'There are no unpublished changes to discard';
+export const NO_BASELINE =
+  'This section was published before Discard Changes was added. Publish it once more, and Discard Changes can then go back to that version';
 
 /**
  * `POST /api/config/publish`: no body (or no `keys`) publishes every pending key, as IH
@@ -63,7 +66,13 @@ export interface PublishInfo {
 /** One key's publish status: whether it has unpublished changes, and the publish that shipped its current value. */
 export interface ConfigKeyStatus {
   key: string;
+  /** False until the key is first published, and after every change since its last publish. */
   published: boolean;
+  /**
+   * Whether the key has changes the apps do not have: `!published` once it has been
+   * published; before that, whether it differs from the seeded default.
+   */
+  hasChanges: boolean;
   lastPublish: PublishInfo | null;
 }
 

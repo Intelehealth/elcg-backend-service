@@ -69,6 +69,7 @@ async function issueTokenPair(
     username: identity.user.username ?? identity.user.systemId,
     role: primaryRole(identity),
     roles: identity.roles,
+    name: identity.fullName,
   });
   const refresh = signRefreshToken(identity.user.uuid, familyId);
 

@@ -7,7 +7,7 @@ import { DicConfig } from '@/modules/config/config.model';
 import { DicPublish } from '@/modules/config/publish.model';
 import { AuditTrail } from '@/modules/audit-trail/audit-trail.model';
 import { CONFIGS_DIR } from '@/modules/config/config.service';
-import { adminAuth, nurseAuth } from '../../../tests/helpers/tokens';
+import { adminAuth, nurseAuth, signTestToken } from '../../../tests/helpers/tokens';
 
 const app = createApp();
 
@@ -250,7 +250,7 @@ describe('POST /api/config/publish { keys }: one section at a time', () => {
     expect(published.themeConfig).toEqual([{ key: 'logo', value: 'a.png' }]);
     expect(published).not.toHaveProperty('chat');
     expect(published).not.toHaveProperty('welcome');
-    expect(await statusOf('chat')).toEqual({ key: 'chat', published: false, lastPublish: null });
+    expect(await statusOf('chat')).toEqual({ key: 'chat', published: false, hasChanges: true, lastPublish: null });
   });
 
   it('400 NOTHING_TO_PUBLISH when the given keys have no change, even if others do', async () => {
@@ -290,9 +290,9 @@ describe('GET /api/config/status', () => {
     expect(res.body).toEqual({
       latest: null,
       keys: [
-        { key: 'themeConfig', published: false, lastPublish: null },
-        { key: 'chat', published: false, lastPublish: null },
-        { key: 'welcome', published: false, lastPublish: null },
+        { key: 'themeConfig', published: false, hasChanges: true, lastPublish: null },
+        { key: 'chat', published: false, hasChanges: true, lastPublish: null },
+        { key: 'welcome', published: false, hasChanges: true, lastPublish: null },
       ],
     });
   });
@@ -302,7 +302,45 @@ describe('GET /api/config/status', () => {
     const { body } = await status();
     const info = { version: 1, publishedAt: expect.any(String), publishedBy: 'testadmin' };
     expect(body.latest).toEqual(info);
-    expect(body.keys[0]).toEqual({ key: 'themeConfig', published: true, lastPublish: info });
+    expect(body.keys[0]).toEqual({
+      key: 'themeConfig',
+      published: true,
+      hasChanges: false,
+      lastPublish: info,
+    });
     expect(new Date(body.latest.publishedAt).toISOString()).toBe(body.latest.publishedAt);
+  });
+
+  it('before any publish, a key with a default has changes only once it differs from it', async () => {
+    await DicConfig.update({ defaultValue: '1' }, { where: { key: 'chat' } });
+    await DicConfig.update({ defaultValue: 'Hello' }, { where: { key: 'welcome' } });
+    const { body } = await status();
+    const changes = (key: string) =>
+      body.keys.find((k: { key: string }) => k.key === key).hasChanges;
+    expect(changes('chat')).toBe(false);
+    expect(changes('welcome')).toBe(true);
+  });
+
+  it('once published, a key has changes until the next publish', async () => {
+    await publish();
+    await DicConfig.update({ value: '0', published: false }, { where: { key: 'chat' } });
+    const { body } = await status();
+    expect(body.keys.find((k: { key: string }) => k.key === 'chat')).toMatchObject({
+      published: false,
+      hasChanges: true,
+    });
+  });
+});
+
+describe("the publisher's name", () => {
+  it("is the token's first and last name in the bundle, the status and the audit entry", async () => {
+    const named = `Bearer ${signTestToken('Admin', 'access', { name: 'Sakshi Patil' })}`;
+    expect((await request(app).post('/api/config/publish').set('Authorization', named)).status).toBe(200);
+
+    expect((await request(app).get('/api/config/getPublishedConfig')).body.publishedBy).toBe('Sakshi Patil');
+    const status = await request(app).get('/api/config/status').set('Authorization', named);
+    expect(status.body.latest.publishedBy).toBe('Sakshi Patil');
+    const [audit] = await AuditTrail.findAll();
+    expect(audit.userName).toBe('Sakshi Patil');
   });
 });

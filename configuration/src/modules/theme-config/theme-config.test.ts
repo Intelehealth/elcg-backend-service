@@ -10,6 +10,12 @@ import { ThemeConfig } from '@/modules/theme-config/theme-config.model';
 import { IMAGES_DIR, SLIDES_DIR } from '@/modules/theme-config/theme-config.service';
 import { adminAuth, nurseAuth } from '../../../tests/helpers/tokens';
 
+/* eslint-disable @typescript-eslint/no-var-requires */
+const themeSeed: {
+  toBundleThemeConfig: () => Array<{ key: string; value: unknown; defaultValue: string }>;
+} = require('../../db/seed-data/theme-config.cjs');
+/* eslint-enable @typescript-eslint/no-var-requires */
+
 const app = createApp();
 const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]);
 const DEFAULT_LOGO = 'assets/images/default-logo.png';
@@ -191,6 +197,162 @@ describe('PUT /api/themeConfig/updateThemeConfig', () => {
   });
 });
 
+const saveTheme = () => request(app).put('/api/themeConfig/save').set('Authorization', adminAuth());
+
+const publishAll = () =>
+  request(app).post('/api/config/publish').set('Authorization', adminAuth()).send({});
+
+async function themeValue(key: string): Promise<string | null | undefined> {
+  return (await ThemeConfig.findOne({ where: { key } }))?.value;
+}
+
+/* Upload names carry the millisecond, so two uploads of one key need a moment apart. */
+const tick = (ms = 5) => new Promise((resolve) => setTimeout(resolve, ms));
+
+describe('PUT /api/themeConfig/save', () => {
+  it('403 for a nurse', async () => {
+    const res = await request(app)
+      .put('/api/themeConfig/save')
+      .set('Authorization', nurseAuth())
+      .send({ primaryColor: '#1F6F78' });
+    expect(res.status).toBe(403);
+  });
+
+  it('saves text keys, the help tour and a logo in one go, with one audit entry', async () => {
+    const tour = [{ content: 'Welcome' }];
+    const res = await saveTheme()
+      .field('primaryColor', '#1F6F78')
+      .field('helpTourConfig', JSON.stringify(tour))
+      .attach('logo', PNG, { filename: 'mine.png', contentType: 'image/png' });
+
+    expect(res.status).toBe(200);
+    const logo = await themeValue('logo');
+    expect(logo).toMatch(/^assets\/images\/logo-\d+\.png$/);
+    expect(fs.existsSync(path.join(PUBLIC_DIR, logo as string))).toBe(true);
+    expect(res.body.themeConfig).toEqual(
+      expect.arrayContaining([
+        { key: 'primaryColor', value: '#1F6F78' },
+        { key: 'logo', value: logo },
+      ]),
+    );
+    expect(await bundleValue('primaryColor')).toBe('#1F6F78');
+    expect(await bundleValue('helpTourConfig')).toBe(JSON.stringify(tour));
+    expect((await DicConfig.findOne({ where: { key: 'themeConfig' } }))?.published).toBe(false);
+
+    const audits = await AuditTrail.findAll();
+    expect(audits).toHaveLength(1);
+    expect(audits[0].description).toBe(
+      'Updated "primaryColor", "helpTourConfig", "logo" in theme config.',
+    );
+  });
+
+  it('stores nothing when one value is invalid, and removes the upload', async () => {
+    const res = await saveTheme()
+      .field('appName', 'Mine')
+      .field('primaryColor', 'red')
+      .attach('logo', PNG, { filename: 'mine.png', contentType: 'image/png' });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('THEME_CONFIG_INVALID_VALUE');
+    expect(await themeValue('primaryColor')).toBe('#2E1E91');
+    await tick(20);
+    expect(filesIn(IMAGES_DIR).filter((f) => f.startsWith('logo-'))).toEqual([]);
+  });
+
+  it.each([
+    ['a help tour that is not JSON', { helpTourConfig: '[{' }, 'THEME_CONFIG_INVALID_VALUE'],
+    ['nothing to save', {}, 'NOTHING_TO_SAVE'],
+    ['a key it does not take', { logo: 'assets/images/x.png' }, 'VALIDATION_ERROR'],
+  ])('400 for %s', async (_name, body, code) => {
+    const res = await saveTheme().send(body);
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe(code);
+  });
+
+  it('400 for a file in a part that is not an image key', async () => {
+    const res = await saveTheme().attach('primaryColor', PNG, {
+      filename: 'a.png',
+      contentType: 'image/png',
+    });
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('LIMIT_UNEXPECTED_FILE');
+  });
+
+  it('keeps a replaced logo the published branding still uses', async () => {
+    await saveTheme().attach('logo', PNG, { filename: 'a.png', contentType: 'image/png' });
+    const published = (await themeValue('logo')) as string;
+    expect((await publishAll()).status).toBe(200);
+
+    await tick();
+    await saveTheme().attach('logo', PNG, { filename: 'b.png', contentType: 'image/png' });
+    const draft = (await themeValue('logo')) as string;
+    await tick();
+    await saveTheme().attach('logo', PNG, { filename: 'c.png', contentType: 'image/png' });
+    await tick(20);
+
+    expect(fs.existsSync(path.join(PUBLIC_DIR, published))).toBe(true);
+    expect(fs.existsSync(path.join(PUBLIC_DIR, draft))).toBe(false);
+  });
+});
+
+describe('POST /api/themeConfig/discardChanges', () => {
+  const discard = () =>
+    request(app).post('/api/themeConfig/discardChanges').set('Authorization', adminAuth());
+
+  it('403 for a nurse', async () => {
+    const res = await request(app)
+      .post('/api/themeConfig/discardChanges')
+      .set('Authorization', nurseAuth());
+    expect(res.status).toBe(403);
+  });
+
+  it('400 NOTHING_TO_DISCARD when nothing is pending', async () => {
+    const res = await discard();
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('NOTHING_TO_DISCARD');
+  });
+
+  it('400 NOTHING_PUBLISHED when the branding was never published', async () => {
+    await saveTheme().send({ primaryColor: '#1F6F78' });
+    const res = await discard();
+    expect(res.status).toBe(400);
+    expect(res.body.error.code).toBe('NOTHING_PUBLISHED');
+  });
+
+  it('goes back to the published branding and deletes the discarded upload', async () => {
+    await saveTheme().send({ primaryColor: '#1F6F78' });
+    expect((await publishAll()).status).toBe(200);
+    const publishedEntry = await bundleThemeConfig();
+
+    await saveTheme()
+      .field('primaryColor', '#C4122F')
+      .field('helpTourConfig', '[{"content":"Changed"}]')
+      .attach('logo', PNG, { filename: 'b.png', contentType: 'image/png' });
+    const draftLogo = (await themeValue('logo')) as string;
+
+    const res = await discard();
+    expect(res.status).toBe(200);
+    expect(await themeValue('primaryColor')).toBe('#1F6F78');
+    expect(await themeValue('helpTourConfig')).toBe('[]');
+    expect(await themeValue('logo')).toBe(DEFAULT_LOGO);
+    expect(await themeValue('imagesWithText')).toBe('[]');
+
+    const entry = await DicConfig.findOne({ where: { key: 'themeConfig' } });
+    expect(entry?.published).toBe(true);
+    expect(await bundleThemeConfig()).toEqual(publishedEntry);
+    const status = await request(app).get('/api/config/status').set('Authorization', adminAuth());
+    expect(status.body.keys.find((k: { key: string }) => k.key === 'themeConfig')).toMatchObject({
+      published: true,
+      lastPublish: { version: 1 },
+    });
+
+    await tick(20);
+    expect(fs.existsSync(path.join(PUBLIC_DIR, draftLogo))).toBe(false);
+    expect(fs.existsSync(path.join(PUBLIC_DIR, DEFAULT_LOGO))).toBe(true);
+    const [last] = await AuditTrail.findAll({ order: [['id', 'DESC']] });
+    expect(last.activityType).toBe('THEME CONFIG DISCARDED');
+  });
+});
+
 describe('slides: uploadImage + updateImagesText', () => {
   it('uploads a slide, saves the slides, deletes unused slide images but not defaults', async () => {
     const upload = await request(app)
@@ -293,5 +455,29 @@ describe('static assets', () => {
     const res = await request(app).get(`/${DEFAULT_LOGO}`);
     expect(res.status).toBe(200);
     expect(res.headers['cross-origin-resource-policy']).toBe('cross-origin');
+  });
+});
+
+describe('seeded help tour', () => {
+  it("is the eZazi doctor portal's 9 steps, stored as a JSON string in the bundle", () => {
+    const helpTour = themeSeed.toBundleThemeConfig().find((item) => item.key === 'helpTourConfig');
+    const steps = JSON.parse(helpTour?.value as string);
+    expect(helpTour?.defaultValue).toBe(helpTour?.value);
+    expect(steps).toHaveLength(9);
+    expect(steps[0]).toEqual({
+      content:
+        'Welcome to the Doctor portal. In less than 1 min, we will show you how to check labour status and give consultation to a patient.',
+    });
+    expect(steps.map((step: { target?: string }) => step.target)).toEqual([
+      undefined,
+      '#priority-cases',
+      '#normal-cases',
+      '#completed-cases',
+      '.search-bar',
+      '.header-row',
+      '.table-record',
+      '.user-info-wrap',
+      undefined,
+    ]);
   });
 });
